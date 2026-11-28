@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Film, Upload, Subtitles, Gauge, Play, RotateCcw } from 'lucide-react';
+import { Film, Upload, Subtitles, Gauge, Play, RotateCcw, Maximize2 } from 'lucide-react';
 import { DriveMode, LocalMediaItem, ModuleId } from '../../types/autovision';
 import { convertSrtToVtt } from '../../utils/parsers';
 import { ParkLockBanner } from '../ParkLockBanner';
@@ -22,6 +22,7 @@ export function VideoModule({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<LocalMediaItem | null>(null);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
   const [subtitleUrl, setSubtitleUrl] = useState<string | null>(null);
   const [subtitleName, setSubtitleName] = useState<string | null>(null);
   const [resumeMap, setResumeMap] = useState<Record<string, number>>(() => {
@@ -96,7 +97,7 @@ export function VideoModule({
             <span>Yerel Video Oynatıcı (Yalnızca Park Modu)</span>
           </h1>
           <p className="text-xs mt-0.5" style={{ color: 'var(--av-muted)' }}>
-            MP4, MKV (tarayıcı codec desteğine bağlı), WebM · SRT / VTT altyazı · Kaldığı yerden devam etme
+            MP4, MKV, WebM · SRT / VTT altyazı · Hız &amp; görüntü sığdırma · Kaldığı yerden devam etme
           </p>
         </div>
 
@@ -145,7 +146,7 @@ export function VideoModule({
                 controls
                 playsInline
                 onTimeUpdate={handleTimeUpdate}
-                className="w-full h-full object-contain"
+                className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
               >
                 {subtitleUrl && (
                   <track
@@ -168,27 +169,43 @@ export function VideoModule({
             )}
           </div>
 
-          <div className="p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--av-muted)' }}>
-                <Gauge className="w-4 h-4" />
-                <span>Hız:</span>
+          <div className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--av-muted)' }}>
+                  <Gauge className="w-4 h-4" />
+                  <span>Hız:</span>
+                </div>
+                {[0.5, 1, 1.25, 1.5, 2].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => setPlaybackRate(rate)}
+                    className="px-2.5 py-1 rounded-lg text-xs font-mono-tabular cursor-pointer"
+                    style={
+                      playbackRate === rate
+                        ? { backgroundColor: 'var(--av-accent)', color: '#080C12', fontWeight: 600 }
+                        : { backgroundColor: 'var(--av-surface-2)', color: 'var(--av-text)' }
+                    }
+                  >
+                    {rate}x
+                  </button>
+                ))}
               </div>
-              {[0.5, 1, 1.25, 1.5, 2].map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setPlaybackRate(rate)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-mono-tabular cursor-pointer"
-                  style={
-                    playbackRate === rate
-                      ? { backgroundColor: 'var(--av-accent)', color: '#080C12', fontWeight: 600 }
-                      : { backgroundColor: 'var(--av-surface-2)', color: 'var(--av-text)' }
-                  }
-                >
-                  {rate}x
-                </button>
-              ))}
+
+              <button
+                type="button"
+                onClick={() => setFitMode((m) => (m === 'contain' ? 'cover' : 'contain'))}
+                className="px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--av-surface-2)',
+                  borderColor: 'var(--av-border)',
+                  color: 'var(--av-text)',
+                }}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>{fitMode === 'contain' ? 'Görünüm: Sığdır' : 'Görünüm: Doldur'}</span>
+              </button>
             </div>
 
             {selectedVideo && savedPosition > 5 && (
@@ -211,6 +228,10 @@ export function VideoModule({
                 <span>Kaldığı Yerden Devam Et ({savedPosition} sn)</span>
               </button>
             )}
+
+            <p className="text-[11px]" style={{ color: 'var(--av-muted)' }}>
+              Çoklu ses parçası (AC3/DTS/MKV) seçimi tarayıcı kısıtları nedeniyle Native Android ExoPlayer / LibVLC katmanında tam desteklenir.
+            </p>
           </div>
         </div>
 

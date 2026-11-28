@@ -7,15 +7,23 @@ interface ObdModuleProps {
   onLog: (level: 'info' | 'warning' | 'error', source: string, message: string, code?: string) => void;
 }
 
+interface ObdReadingState {
+  rpm: number | null;
+  speedKmh: number | null;
+  coolantTempC: number | null;
+  batteryVoltage: string | null;
+  engineLoadPct: number | null;
+}
+
 const READ_ONLY_SENSORS = [
-  { id: 'rpm', label: 'Motor Devri', pid: 'Mode 01 · PID 0C', unit: 'RPM' },
-  { id: 'speed', label: 'Araç Hızı', pid: 'Mode 01 · PID 0D', unit: 'km/sa' },
-  { id: 'coolant', label: 'Motor Sıcaklığı', pid: 'Mode 01 · PID 05', unit: '°C' },
-  { id: 'battery', label: 'Akü Voltajı', pid: 'ELM327 · ATRV', unit: 'V' },
-  { id: 'fuel', label: 'Yakıt Tüketimi', pid: 'MAF / PID 10', unit: 'L/100km' },
-  { id: 'load', label: 'Motor Yükü', pid: 'Mode 01 · PID 04', unit: '%' },
-  { id: 'dtc', label: 'Arıza Kodları (DTC)', pid: 'Mode 03 (Salt-Okunur)', unit: 'Kod' },
-  { id: 'trip', label: 'Seyahat İstatistikleri', pid: 'Oturum Süresi / Mesafe', unit: 'Özet' },
+  { id: 'rpm' as const, label: 'Motor Devri', pid: 'Mode 01 · PID 0C', unit: 'RPM' },
+  { id: 'speedKmh' as const, label: 'Araç Hızı', pid: 'Mode 01 · PID 0D', unit: 'km/sa' },
+  { id: 'coolantTempC' as const, label: 'Motor Sıcaklığı', pid: 'Mode 01 · PID 05', unit: '°C' },
+  { id: 'batteryVoltage' as const, label: 'Akü Voltajı', pid: 'ELM327 · ATRV', unit: 'V' },
+  { id: 'fuel' as const, label: 'Yakıt Tüketimi', pid: 'MAF / PID 10', unit: 'L/100km' },
+  { id: 'engineLoadPct' as const, label: 'Motor Yükü', pid: 'Mode 01 · PID 04', unit: '%' },
+  { id: 'dtc' as const, label: 'Arıza Kodları (DTC)', pid: 'Mode 03 (Salt-Okunur)', unit: 'Kod' },
+  { id: 'trip' as const, label: 'Seyahat İstatistikleri', pid: 'Oturum Süresi / Mesafe', unit: 'Özet' },
 ];
 
 export function ObdModule({ telemetry, onLog }: ObdModuleProps) {
@@ -24,10 +32,66 @@ export function ObdModule({ telemetry, onLog }: ObdModuleProps) {
   );
   const [pairedDeviceName, setPairedDeviceName] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [readings, setReadings] = useState<ObdReadingState>({
+    rpm: null,
+    speedKmh: null,
+    coolantTempC: null,
+    batteryVoltage: null,
+    engineLoadPct: null,
+  });
+
+  const parseElmResponse = (raw: string) => {
+    const clean = raw.replace(/\s+/g, '').toUpperCase();
+    const rpmIdx = clean.indexOf('410C');
+    if (rpmIdx !== -1 && clean.length >= rpmIdx + 8) {
+      const a = parseInt(clean.slice(rpmIdx + 4, rpmIdx + 6), 16);
+      const b = parseInt(clean.slice(rpmIdx + 6, rpmIdx + 8), 16);
+      if (!Number.isNaN(a) && !Number.isNaN(b)) {
+        setReadings((prev) => ({ ...prev, rpm: Math.round((a * 256 + b) / 4) }));
+      }
+    }
+    const spdIdx = clean.indexOf('410D');
+    if (spdIdx !== -1 && clean.length >= spdIdx + 6) {
+      const s = parseInt(clean.slice(spdIdx + 4, spdIdx + 6), 16);
+      if (!Number.isNaN(s)) setReadings((prev) => ({ ...prev, speedKmh: s }));
+    }
+    const tempIdx = clean.indexOf('4105');
+    if (tempIdx !== -1 && clean.length >= tempIdx + 6) {
+      const t = parseInt(clean.slice(tempIdx + 4, tempIdx + 6), 16);
+      if (!Number.isNaN(t)) setReadings((prev) => ({ ...prev, coolantTempC: t - 40 }));
+    }
+    const loadIdx = clean.indexOf('4104');
+    if (loadIdx !== -1 && clean.length >= loadIdx + 6) {
+      const l = parseInt(clean.slice(loadIdx + 4, loadIdx + 6), 16);
+      if (!Number.isNaN(l)) setReadings((prev) => ({ ...prev, engineLoadPct: Math.round((l * 100) / 255) }));
+    }
+    const voltMatch = raw.match(/(\d{2}\.\d)V/i);
+    if (voltMatch) {
+      setReadings((prev) => ({ ...prev, batteryVoltage: voltMatch[1] }));
+    }
+  };
 
   const handleScanObd = async () => {
-    const bt = (navigator as unknown as { bluetooth?: { requestDevice: (opts: unknown) => Promise<{ name?: string }> } })
-      .bluetooth;
+    const bt = (navigator as unknown as {
+      bluetooth?: {
+        requestDevice: (opts: unknown) => Promise<{
+          name?: string;
+          gatt?: {
+            connect: () => Promise<{
+              getPrimaryService: (uuid: string) => Promise<{
+                getCharacteristics: () => Promise<Array<{
+                  properties: { notify?: boolean; write?: boolean; writeWithoutResponse?: boolean };
+                  startNotifications: () => Promise<void>;
+                  addEventListener: (evt: string, fn: (e: { target: { value: DataView } }) => void) => void;
+                  writeValue: (val: BufferSource) => Promise<void>;
+                }>>;
+              }>;
+            }>;
+          };
+        }>;
+      };
+    }).bluetooth;
+
     if (!bt) {
       const msg =
         'Bu tarayıcı Web Bluetooth API desteklemiyor veya HTTPS/izin kısıtlaması altında. Gerçek Bluetooth RFCOMM OBD-II bağlantısı Native Android modülü (ObdReadOnlyClient.kt) üzerinden sağlanır.';
@@ -38,21 +102,82 @@ export function ObdModule({ telemetry, onLog }: ObdModuleProps) {
 
     setScanning(true);
     try {
+      const serviceUuids = [
+        '0000fff0-0000-1000-8000-00805f9b34fb',
+        '0000ffe0-0000-1000-8000-00805f9b34fb',
+        '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+      ];
       const device = await bt.requestDevice({
         acceptAllDevices: true,
-        optionalServices: ['0000fff0-0000-1000-8000-00805f9b34fb'],
+        optionalServices: serviceUuids,
       });
-      setPairedDeviceName(device.name || 'Bilinmeyen ELM327 Adaptörü');
-      setStatusMessage(
-        'Cihaz eşleştirme penceresi tamamlandı; tarayıcı üzerinden klasik SPP/RFCOMM seri protokolü desteklenmediği için canlı PID akışı Native Android uygulamasında yapılır.',
-      );
-      onLog('info', 'OBD-II', `Bluetooth cihazı seçildi: ${device.name || 'Adsız'}`);
+      setPairedDeviceName(device.name || 'ELM327 Adaptörü');
+
+      if (!device.gatt) {
+        setStatusMessage('Cihaz seçildi ancak GATT servisi bulunamadı.');
+        return;
+      }
+
+      const server = await device.gatt.connect();
+      let foundService = null;
+      for (const uuid of serviceUuids) {
+        foundService = await server.getPrimaryService(uuid).catch(() => null);
+        if (foundService) break;
+      }
+
+      if (!foundService) {
+        setStatusMessage(
+          'BLE adaptöre bağlanıldı ancak standart ELM327 GATT servisi (FFF0/FFE0/Nordic UART) bulunamadı. Klasik Bluetooth SPP/RFCOMM adaptörler Native Android uygulamasında desteklenir.',
+        );
+        return;
+      }
+
+      const chars = await foundService.getCharacteristics();
+      const notifyChar = chars.find((c) => c.properties.notify);
+      const writeChar = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse);
+
+      if (!notifyChar || !writeChar) {
+        setStatusMessage('GATT okuma/yazma karakteristikleri uyumsuz.');
+        return;
+      }
+
+      await notifyChar.startNotifications();
+      const decoder = new TextDecoder();
+      notifyChar.addEventListener('characteristicvaluechanged', (evt) => {
+        const text = decoder.decode(evt.target.value);
+        parseElmResponse(text);
+      });
+
+      const encoder = new TextEncoder();
+      for (const cmd of ['ATZ\r', 'ATE0\r', 'ATRV\r', '010C\r', '010D\r', '0105\r', '0104\r']) {
+        await writeChar.writeValue(encoder.encode(cmd));
+      }
+
+      setStatusMessage('Salt-okunur BLE OBD-II sorguları gönderildi. Yanıt veren PID verileri gerçek zamanlı işlenir.');
+      onLog('info', 'OBD-II', `BLE OBD-II bağlandı: ${device.name || 'ELM327'}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Eşleştirme iptal edildi.';
-      setStatusMessage(`OBD-II taraması tamamlanamadı: ${msg}`);
+      setStatusMessage(`OBD-II bağlantısı kurulamadı: ${msg}`);
       onLog('warning', 'OBD-II', msg);
     } finally {
       setScanning(false);
+    }
+  };
+
+  const renderValue = (id: typeof READ_ONLY_SENSORS[number]['id']) => {
+    switch (id) {
+      case 'rpm':
+        return readings.rpm !== null ? String(readings.rpm) : '— —';
+      case 'speedKmh':
+        return readings.speedKmh !== null ? String(readings.speedKmh) : '— —';
+      case 'coolantTempC':
+        return readings.coolantTempC !== null ? String(readings.coolantTempC) : '— —';
+      case 'batteryVoltage':
+        return readings.batteryVoltage !== null ? readings.batteryVoltage : '— —';
+      case 'engineLoadPct':
+        return readings.engineLoadPct !== null ? String(readings.engineLoadPct) : '— —';
+      default:
+        return '— —';
     }
   };
 
@@ -101,33 +226,39 @@ export function ObdModule({ telemetry, onLog }: ObdModuleProps) {
         </div>
       </div>
 
-      {/* 8 Read-Only Sensor Slots */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {READ_ONLY_SENSORS.map((sensor) => (
-          <div
-            key={sensor.id}
-            className="rounded-2xl border p-4 flex flex-col justify-between gap-3"
-            style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
-          >
-            <div>
-              <div className="text-sm font-medium" style={{ color: 'var(--av-text)' }}>
-                {sensor.label}
+        {READ_ONLY_SENSORS.map((sensor) => {
+          const val = renderValue(sensor.id);
+          const hasData = val !== '— —';
+          return (
+            <div
+              key={sensor.id}
+              className="rounded-2xl border p-4 flex flex-col justify-between gap-3"
+              style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
+            >
+              <div>
+                <div className="text-sm font-medium" style={{ color: 'var(--av-text)' }}>
+                  {sensor.label}
+                </div>
+                <div className="text-[11px] font-mono-tabular mt-0.5" style={{ color: 'var(--av-muted)' }}>
+                  {sensor.pid}
+                </div>
               </div>
-              <div className="text-[11px] font-mono-tabular mt-0.5" style={{ color: 'var(--av-muted)' }}>
-                {sensor.pid}
-              </div>
-            </div>
 
-            <div className="flex items-baseline justify-between pt-2 border-t" style={{ borderColor: 'var(--av-border)' }}>
-              <span className="font-mono-tabular text-lg font-semibold" style={{ color: 'var(--av-muted)' }}>
-                — —
-              </span>
-              <span className="text-xs" style={{ color: 'var(--av-muted)' }}>
-                Bağlı Değil ({sensor.unit})
-              </span>
+              <div className="flex items-baseline justify-between pt-2 border-t" style={{ borderColor: 'var(--av-border)' }}>
+                <span
+                  className="font-mono-tabular text-lg font-semibold"
+                  style={{ color: hasData ? 'var(--av-accent)' : 'var(--av-muted)' }}
+                >
+                  {val}
+                </span>
+                <span className="text-xs" style={{ color: 'var(--av-muted)' }}>
+                  {hasData ? sensor.unit : `Bağlı Değil (${sensor.unit})`}
+                </span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div

@@ -1,0 +1,30 @@
+#!/bin/sh
+
+# Attempt to set APP_HOME
+APP_HOME=$(cd "${0%/*}" && pwd -P) || exit
+
+# Determine the Java command to use to start the JVM.
+if [ -n "$JAVA_HOME" ] ; then
+    JAVACMD="$JAVA_HOME/bin/java"
+else
+    JAVACMD="java"
+fi
+
+CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
+
+if [ ! -f "$CLASSPATH" ]; then
+    echo "gradle-wrapper.jar bulunamadi; sistem 'gradle' komutu deneniyor..." >&2
+    if command -v gradle >/dev/null 2>&1; then
+        exec gradle "$@"
+    else
+        echo "HATA: gradle-wrapper.jar eksik ve sistemde 'gradle' kurulu degil. Android Studio Sync veya 'gradle wrapper' calistirin." >&2
+        exit 1
+    fi
+fi
+
+exec "$JAVACMD" \
+    -Xmx64m -Xms64m \
+    -Dorg.gradle.appname="gradlew" \
+    -classpath "$CLASSPATH" \
+    org.gradle.wrapper.GradleWrapperMain \
+    "$@"

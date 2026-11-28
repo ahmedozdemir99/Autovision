@@ -202,6 +202,81 @@ export function ConnectionCenterModule({ telemetry, onLog }: ConnectionCenterMod
         </table>
       </div>
 
+      {/* 1-to-1 Web Prototype to Native Android Mapping */}
+      <div
+        className="rounded-2xl border p-4 space-y-3 overflow-x-auto"
+        style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
+      >
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--av-text)' }}>
+          Web Prototipi ↔ Native Android (Kotlin / Compose) Birebir Karşılık Tablosu
+        </h2>
+        <table className="w-full text-left text-xs border-collapse min-w-[780px]">
+          <thead>
+            <tr className="border-b" style={{ borderColor: 'var(--av-border)', color: 'var(--av-muted)' }}>
+              <th className="py-2 pr-3 font-medium">Web Prototipi Modülü</th>
+              <th className="py-2 pr-3 font-medium">Native Android Karşılığı (android-project/)</th>
+              <th className="py-2 font-medium">Android Auto Davranışı</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              {
+                web: 'HomeDashboard + TopBar + BottomBar',
+                native: 'AutoVisionCockpitScreens.kt (HomeCockpitScreen, CockpitTopBar, MainActivity)',
+                aa: 'Telefon kokpit arayüzü; araç ekranında Car App şablonları gösterilir.',
+              },
+              {
+                web: 'IptvModule (hls.js + M3U/EPG)',
+                native: 'PlaybackEngine.kt (Media3 ExoPlayer + LibVLC 3.6.5) + M3uParser.kt + XmltvEpgParser.kt + Room ChannelDao',
+                aa: 'Video araç ekranında kapalıdır; yalnızca park doğrulamasında telefonda açılır.',
+              },
+              {
+                web: 'RadioModule + AudioEngine',
+                native: 'AutoVisionMediaLibraryService.kt + PlaybackEngine.kt (AudioAttributes + Focus)',
+                aa: 'Resmî Android Auto Media sekmesi ve direksiyon tuşlarıyla tam uyumludur.',
+              },
+              {
+                web: 'MusicModule + VideoModule + FileManagerModule',
+                native: 'Android Storage Access Framework (SAF) + Media3 + MediaLibraryService (ses)',
+                aa: 'Ses dosyaları Android Auto üzerinden taranabilir; video yalnızca park halinde telefondadır.',
+              },
+              {
+                web: 'ParkLockBanner (Sürüş / Park kilidi)',
+                native: 'VehicleParkStateMonitor.kt (CarHardwareManager.carInfo hız sensörü + UNKNOWN güvenli varsayılan)',
+                aa: 'Hız verisi doğrulanmadıkça video kilitli tutulur.',
+              },
+              {
+                web: 'ObdModule (Web Bluetooth ELM327)',
+                native: 'ObdReadOnlyClient.kt + Android Bluetooth RFCOMM (salt-okunur PID doğrulama)',
+                aa: 'Telefon modülüdür; ECU yazma/kodlama/Mode 04 kesinlikle engellidir.',
+              },
+              {
+                web: 'ThemeStoreModule + SettingsModule',
+                native: 'AutoVisionThemes.kt (9 Compose teması) + UserPreferencesRepository.kt (DataStore)',
+                aa: 'Araç ekranı teması Android Auto sistemi tarafından yönetilir.',
+              },
+              {
+                web: 'YoutubeModule + NavigationModule + AssistantModule',
+                native: 'Resmî YouTube Embed / Android Intent + Car App Library (AutoVisionCarAppService) + Android SpeechRecognizer',
+                aa: 'Navigasyon ve medya sesli komutları desteklenir; YouTube video araç ekranına yansıtılmaz.',
+              },
+            ].map((item) => (
+              <tr key={item.web} className="border-b last:border-b-0 align-top" style={{ borderColor: 'var(--av-border)' }}>
+                <td className="py-2.5 pr-3 font-medium" style={{ color: 'var(--av-text)' }}>
+                  {item.web}
+                </td>
+                <td className="py-2.5 pr-3 font-mono-tabular" style={{ color: 'var(--av-muted)' }}>
+                  {item.native}
+                </td>
+                <td className="py-2.5" style={{ color: 'var(--av-muted)' }}>
+                  {item.aa}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
       {/* Fermata Auto Research & DHU Guide */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div

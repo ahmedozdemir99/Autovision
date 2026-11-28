@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   Tv,
@@ -12,15 +12,25 @@ import {
   CheckCircle2,
   Clock,
   Sliders,
+  Trash2,
 } from 'lucide-react';
 import { DriveMode, EpgProgramme, IptvChannel, IptvPlaylist, ModuleId } from '../../types/autovision';
-import { PUBLIC_LEGAL_TEST_CHANNELS } from '../../data/starterMedia';
 import { formatXmltvTime, parseM3uPlaylist, parseXmltvEpg } from '../../utils/parsers';
 import { ParkLockBanner } from '../ParkLockBanner';
 
 interface IptvModuleProps {
   driveMode: DriveMode;
   onSwitchModule: (id: ModuleId) => void;
+  playlists: IptvPlaylist[];
+  channels: IptvChannel[];
+  epgProgrammes: EpgProgramme[];
+  onAddPlaylistWithChannels: (playlist: IptvPlaylist, newChannels: IptvChannel[]) => void;
+  onRemovePlaylist: (playlistId: string) => void;
+  onSetEpgProgrammes: (epg: EpgProgramme[]) => void;
+  recentChannelIds: string[];
+  onRecordRecentChannel: (channelId: string) => void;
+  pendingChannelToPlay: IptvChannel | null;
+  onClearPendingChannel: () => void;
   favoriteChannelIds: string[];
   onToggleFavoriteChannel: (id: string) => void;
   onLog: (level: 'info' | 'warning' | 'error', source: string, message: string, code?: string) => void;
@@ -38,6 +48,16 @@ interface StreamDiagnosticState {
 export function IptvModule({
   driveMode,
   onSwitchModule,
+  playlists,
+  channels,
+  epgProgrammes,
+  onAddPlaylistWithChannels,
+  onRemovePlaylist,
+  onSetEpgProgrammes,
+  recentChannelIds,
+  onRecordRecentChannel,
+  pendingChannelToPlay,
+  onClearPendingChannel,
   favoriteChannelIds,
   onToggleFavoriteChannel,
   onLog,
@@ -47,17 +67,6 @@ export function IptvModule({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
-  const [playlists, setPlaylists] = useState<IptvPlaylist[]>([
-    {
-      id: 'public-legal',
-      name: 'Kamuya Açık Yasal Test Yayınları',
-      sourceType: 'manual',
-      channelCount: PUBLIC_LEGAL_TEST_CHANNELS.length,
-      addedAt: new Date().toLocaleDateString('tr-TR'),
-    },
-  ]);
-  const [channels, setChannels] = useState<IptvChannel[]>(PUBLIC_LEGAL_TEST_CHANNELS);
-  const [epgProgrammes, setEpgProgrammes] = useState<EpgProgramme[]>([]);
   const [activePlaylistId, setActivePlaylistId] = useState<string>('all');
   const [selectedCountry, setSelectedCountry] = useState<string>('Tümü');
   const [selectedCategory, setSelectedCategory] = useState<string>('Tümü');
@@ -70,25 +79,12 @@ export function IptvModule({
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
 
   const [activeChannel, setActiveChannel] = useState<IptvChannel | null>(null);
-  const [recentChannelIds, setRecentChannelIds] = useState<string[]>([]);
   const [engine, setEngine] = useState<'hls.js' | 'native'>('hls.js');
   const [hwAccelHint, setHwAccelHint] = useState(true);
   const [autoReconnect, setAutoReconnect] = useState(true);
   const [streamDiag, setStreamDiag] = useState<StreamDiagnosticState>({ status: 'idle' });
 
-  useEffect(() => {
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-    };
-  }, []);
-
-  if (driveMode === 'driving') {
-    return <ParkLockBanner featureName="Canlı TV (IPTV)" onSwitchModule={onSwitchModule} />;
-  }
-
+  // All hooks MUST run before any conditional return
   const countries = useMemo(() => {
     const set = new Set(channels.map((c) => c.country));
     return ['Tümü', ...Array.from(set)];
@@ -118,6 +114,136 @@ export function IptvModule({
     searchQuery,
   ]);
 
+  const activeChannelEpg = useMemo(() => {
+    if (!activeChannel?.epgId) return [];
+    return epgProgrammes.filter((e) => e.channelId === activeChannel.epgId).slice(0, 5);
+  }, [activeChannel, epgProgrammes]);
+
+  useEffect(() => {
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, []);
+
+  const playChannel = useCallback(
+    (ch: IptvChannel) => {
+      setActiveChannel(ch);
+      onRecordRecentChannel(ch.id);
+
+      const isMpegTs = /\.ts(\?|$)/i.test(ch.url);
+      if (isMpegTs) {
+        setStreamDiag({
+          status: 'error',
+          code: 'MPEG_TS_WEB_UNSUPPORTED',
+          message:
+            'Ham MPEG-TS (.ts) akışı tarayıcı HTML5/MSE motorunda doğrudan çözümlenemez. Native Android uygulamasında Media3 / isteğe bağlı LibVLC motoru bu akışı oynatır.',
+        });
+        onLog('warning', 'IPTV Player', `${ch.name}: Ham MPEG-TS tarayıcıda desteklenmiyor.`, 'MPEG_TS_WEB_UNSUPPORTED');
+        return;
+      }
+
+      setStreamDiag({ status: 'probing', message: 'Akış başlatılıyor...' });
+
+      const video = videoRef.current;
+      if (!video) return;
+
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+
+      const useHlsJs = engine === 'hls.js' && Hls.isSupported() && !ch.url.toLowerCase().endsWith('.mp4');
+
+      if (useHlsJs) {
+        const hls = new Hls({
+          enableWorker: hwAccelHint,
+          maxBufferLength: bufferSec,
+          manifestLoadingTimeOut: 10000,
+          fragLoadingTimeOut: 12000,
+        });
+        hlsRef.current = hls;
+        hls.loadSource(ch.url);
+        hls.attachMedia(video);
+
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          setStreamDiag({ status: 'playing', code: 'OK', message: 'HLS akışı aktif.' });
+          video.play().catch((err) => {
+            setStreamDiag({
+              status: 'error',
+              code: 'AUTOPLAY_OR_DECODE',
+              message: `Oynatma başlatılamadı: ${err.message}`,
+            });
+          });
+        });
+
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          let code = 'STREAM_ERROR';
+          let explanation = 'Yayın açılamadı.';
+
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            const httpStatus = data.response?.code;
+            if (httpStatus === 401 || httpStatus === 403) {
+              code = 'ACCESS_DENIED';
+              explanation = `Erişim Hatası (HTTP ${httpStatus}): Yetkisiz erişim veya coğrafi kısıtlama.`;
+            } else if (httpStatus && httpStatus >= 500) {
+              code = 'SERVER_ERROR';
+              explanation = `Sunucu Hatası (HTTP ${httpStatus}): Kaynak yayın sunucusu yanıt veremiyor.`;
+            } else if (data.details === 'manifestLoadTimeOut' || data.details === 'fragLoadTimeOut') {
+              code = 'TIMEOUT';
+              explanation = 'Bağlantı Zaman Aşımı: Yayın segmenti zamanında indirilemedi.';
+            } else {
+              code = 'NETWORK_OR_CORS';
+              explanation =
+                'Ağ / CORS Hatası: Tarayıcı güvenlik politikası veya kesilen ağ bağlantısı nedeniyle akış alınamadı. Native Android uygulamada Media3 / LibVLC doğrudan açabilir.';
+            }
+            if (autoReconnect && hlsRef.current) {
+              hlsRef.current.startLoad();
+            }
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            code = 'CODEC_MISMATCH';
+            explanation =
+              'Codec Uyumsuzluğu: Tarayıcı video/ses çözücüsü bu akışı desteklemiyor. Android sürümünde LibVLC motoruna geçiş önerilir.';
+          }
+
+          setStreamDiag({ status: 'error', code, message: explanation });
+          onLog('error', 'IPTV Player', `${ch.name}: ${explanation}`, code);
+        });
+      } else {
+        video.src = ch.url;
+        video.load();
+        video
+          .play()
+          .then(() => {
+            setStreamDiag({ status: 'playing', code: 'NATIVE_OK', message: 'Yerel HTML5 oynatıcı aktif.' });
+          })
+          .catch((err) => {
+            setStreamDiag({
+              status: 'error',
+              code: 'NATIVE_UNSUPPORTED',
+              message: `Yerel oynatıcı bu formatı tarayıcıda açamadı: ${err.message}`,
+            });
+          });
+      }
+    },
+    [autoReconnect, bufferSec, engine, hwAccelHint, onLog, onRecordRecentChannel],
+  );
+
+  // Auto-launch requested channel from Favorites or Gemini Assistant
+  useEffect(() => {
+    if (driveMode === 'parked' && pendingChannelToPlay) {
+      playChannel(pendingChannelToPlay);
+      onClearPendingChannel();
+    }
+  }, [driveMode, pendingChannelToPlay, playChannel, onClearPendingChannel]);
+
+  if (driveMode === 'driving') {
+    return <ParkLockBanner featureName="Canlı TV (IPTV)" onSwitchModule={onSwitchModule} />;
+  }
+
   const handleImportM3uUrl = async () => {
     if (!m3uUrlInput.trim()) return;
     setImportingUrl(true);
@@ -141,8 +267,7 @@ export function IptvModule({
         setImportFeedback('Dosya indirildi ancak geçerli #EXTINF / akış bağlantısı bulunamadı.');
         return;
       }
-      setPlaylists((prev) => [
-        ...prev,
+      onAddPlaylistWithChannels(
         {
           id,
           name: playlistNameInput.trim() || `IPTV Liste (${parsed.length})`,
@@ -151,8 +276,8 @@ export function IptvModule({
           channelCount: parsed.length,
           addedAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
         },
-      ]);
-      setChannels((prev) => [...prev, ...parsed]);
+        parsed,
+      );
       setActivePlaylistId(id);
       setM3uUrlInput('');
       setPlaylistNameInput('');
@@ -172,7 +297,7 @@ export function IptvModule({
     const text = await file.text();
     if (file.name.toLowerCase().endsWith('.xml')) {
       const parsedEpg = parseXmltvEpg(text);
-      setEpgProgrammes(parsedEpg);
+      onSetEpgProgrammes(parsedEpg);
       setImportFeedback(
         parsedEpg.length > 0
           ? `XMLTV EPG yüklendi: ${parsedEpg.length} yayın akışı kaydı.`
@@ -186,8 +311,7 @@ export function IptvModule({
         setImportFeedback('Seçilen dosyada geçerli M3U/M3U8 kanalı bulunamadı.');
         return;
       }
-      setPlaylists((prev) => [
-        ...prev,
+      onAddPlaylistWithChannels(
         {
           id,
           name: file.name,
@@ -195,8 +319,8 @@ export function IptvModule({
           channelCount: parsed.length,
           addedAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
         },
-      ]);
-      setChannels((prev) => [...prev, ...parsed]);
+        parsed,
+      );
       setActivePlaylistId(id);
       setImportFeedback(`${file.name} içinden ${parsed.length} kanal eklendi.`);
     }
@@ -228,102 +352,8 @@ export function IptvModule({
     }
   };
 
-  const playChannel = (ch: IptvChannel) => {
-    setActiveChannel(ch);
-    setRecentChannelIds((prev) => [ch.id, ...prev.filter((id) => id !== ch.id)].slice(0, 8));
-    setStreamDiag({ status: 'probing', message: 'Akış başlatılıyor...' });
-
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (hlsRef.current) {
-      hlsRef.current.destroy();
-      hlsRef.current = null;
-    }
-
-    const useHlsJs = engine === 'hls.js' && Hls.isSupported() && !ch.url.toLowerCase().endsWith('.mp4');
-
-    if (useHlsJs) {
-      const hls = new Hls({
-        enableWorker: hwAccelHint,
-        maxBufferLength: bufferSec,
-        manifestLoadingTimeOut: 10000,
-        fragLoadingTimeOut: 12000,
-      });
-      hlsRef.current = hls;
-      hls.loadSource(ch.url);
-      hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setStreamDiag({ status: 'playing', code: 'OK', message: 'HLS akışı aktif.' });
-        video.play().catch((err) => {
-          setStreamDiag({
-            status: 'error',
-            code: 'AUTOPLAY_OR_DECODE',
-            message: `Oynatma başlatılamadı: ${err.message}`,
-          });
-        });
-      });
-
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        let code = 'STREAM_ERROR';
-        let explanation = 'Yayın açılamadı.';
-
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          const httpStatus = data.response?.code;
-          if (httpStatus === 401 || httpStatus === 403) {
-            code = 'ACCESS_DENIED';
-            explanation = `Erişim Hatası (HTTP ${httpStatus}): Yetkisiz erişim veya coğrafi kısıtlama.`;
-          } else if (httpStatus && httpStatus >= 500) {
-            code = 'SERVER_ERROR';
-            explanation = `Sunucu Hatası (HTTP ${httpStatus}): Kaynak yayın sunucusu yanıt veremiyor.`;
-          } else if (data.details === 'manifestLoadTimeOut' || data.details === 'fragLoadTimeOut') {
-            code = 'TIMEOUT';
-            explanation = 'Bağlantı Zaman Aşımı: Yayın segmenti zamanında indirilemedi.';
-          } else {
-            code = 'NETWORK_OR_CORS';
-            explanation =
-              'Ağ / CORS Hatası: Tarayıcı güvenlik politikası veya kesilen ağ bağlantısı nedeniyle akış alınamadı. Native Android uygulamada Media3 / LibVLC doğrudan açabilir.';
-          }
-          if (autoReconnect && hlsRef.current) {
-            hlsRef.current.startLoad();
-          }
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          code = 'CODEC_MISMATCH';
-          explanation =
-            'Codec Uyumsuzluğu: Tarayıcı video/ses çözücüsü bu akışı desteklemiyor. Android sürümünde LibVLC motoruna geçiş önerilir.';
-        }
-
-        setStreamDiag({ status: 'error', code, message: explanation });
-        onLog('error', 'IPTV Player', `${ch.name}: ${explanation}`, code);
-      });
-    } else {
-      video.src = ch.url;
-      video.load();
-      video
-        .play()
-        .then(() => {
-          setStreamDiag({ status: 'playing', code: 'NATIVE_OK', message: 'Yerel HTML5 oynatıcı aktif.' });
-        })
-        .catch((err) => {
-          setStreamDiag({
-            status: 'error',
-            code: 'NATIVE_UNSUPPORTED',
-            message: `Yerel oynatıcı bu formatı (ör. MPEG-TS) tarayıcıda açamadı: ${err.message}`,
-          });
-        });
-    }
-  };
-
-  const activeChannelEpg = useMemo(() => {
-    if (!activeChannel?.epgId) return [];
-    return epgProgrammes.filter((e) => e.channelId === activeChannel.epgId).slice(0, 5);
-  }, [activeChannel, epgProgrammes]);
-
   return (
     <div className="space-y-4">
-      {/* Header & Import Bar */}
       <div
         className="rounded-2xl border p-4 space-y-3"
         style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -332,32 +362,30 @@ export function IptvModule({
           <div>
             <h1 className="text-lg font-semibold flex items-center gap-2" style={{ color: 'var(--av-text)' }}>
               <Tv className="w-5 h-5" style={{ color: 'var(--av-accent)' }} />
-              <span>Gelişmiş IPTV & Canlı TV Merkezi</span>
+              <span>Gelişmiş IPTV &amp; Canlı TV Merkezi</span>
             </h1>
             <p className="text-xs mt-0.5" style={{ color: 'var(--av-muted)' }}>
               M3U, M3U8, HLS, MPEG-TS (native Android) ve XMLTV EPG desteği · Yalnızca yasal veya erişim yetkiniz olan yayınlar
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <label
-              className="px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center gap-2 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--av-surface-2)',
-                borderColor: 'var(--av-border)',
-                color: 'var(--av-text)',
-              }}
-            >
-              <Upload className="w-4 h-4" />
-              <span>M3U / XMLTV Yükle</span>
-              <input
-                type="file"
-                accept=".m3u,.m3u8,.xml"
-                className="hidden"
-                onChange={handleUploadLocalFile}
-              />
-            </label>
-          </div>
+          <label
+            className="px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center gap-2 cursor-pointer"
+            style={{
+              backgroundColor: 'var(--av-surface-2)',
+              borderColor: 'var(--av-border)',
+              color: 'var(--av-text)',
+            }}
+          >
+            <Upload className="w-4 h-4" />
+            <span>M3U / XMLTV Yükle</span>
+            <input
+              type="file"
+              accept=".m3u,.m3u8,.xml"
+              className="hidden"
+              onChange={handleUploadLocalFile}
+            />
+          </label>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
@@ -404,9 +432,7 @@ export function IptvModule({
         )}
       </div>
 
-      {/* Main Split: Player + Channel List */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left: Video Player + Engine Settings + EPG */}
         <div className="lg:col-span-7 space-y-4">
           <div
             className="rounded-2xl border overflow-hidden"
@@ -498,7 +524,6 @@ export function IptvModule({
                 </div>
               )}
 
-              {/* Engine & Buffer Controls */}
               <div
                 className="pt-3 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
                 style={{ borderColor: 'var(--av-border)' }}
@@ -559,7 +584,6 @@ export function IptvModule({
             </div>
           </div>
 
-          {/* XMLTV EPG Panel */}
           <div
             className="rounded-2xl border p-4"
             style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -607,12 +631,10 @@ export function IptvModule({
           </div>
         </div>
 
-        {/* Right: Playlist Filter + Channel List */}
         <div
           className="lg:col-span-5 rounded-2xl border p-4 flex flex-col gap-3 max-h-[680px]"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
         >
-          {/* Search & Filters */}
           <div className="space-y-2.5">
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--av-muted)' }} />
@@ -630,11 +652,11 @@ export function IptvModule({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex items-center gap-2">
               <select
                 value={activePlaylistId}
                 onChange={(e) => setActivePlaylistId(e.target.value)}
-                className="px-2.5 py-2 rounded-xl border text-xs outline-none"
+                className="flex-1 px-2.5 py-2 rounded-xl border text-xs outline-none"
                 style={{
                   backgroundColor: 'var(--av-bg)',
                   borderColor: 'var(--av-border)',
@@ -649,6 +671,22 @@ export function IptvModule({
                 ))}
               </select>
 
+              {activePlaylistId !== 'all' && activePlaylistId !== 'public-legal' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRemovePlaylist(activePlaylistId);
+                    setActivePlaylistId('all');
+                  }}
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center text-rose-400 cursor-pointer shrink-0"
+                  style={{ backgroundColor: 'var(--av-bg)', borderColor: 'var(--av-border)' }}
+                  title="Seçili Listeyi Sil"
+                  aria-label="Seçili Listeyi Sil"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+
               <select
                 value={selectedCountry}
                 onChange={(e) => setSelectedCountry(e.target.value)}
@@ -661,7 +699,7 @@ export function IptvModule({
               >
                 {countries.map((c) => (
                   <option key={c} value={c}>
-                    Ülke: {c}
+                    {c}
                   </option>
                 ))}
               </select>
@@ -703,7 +741,6 @@ export function IptvModule({
             </div>
           </div>
 
-          {/* Recently watched strip */}
           {recentChannelIds.length > 0 && (
             <div className="text-xs flex items-center gap-2 overflow-x-auto py-1 border-y" style={{ borderColor: 'var(--av-border)' }}>
               <span className="shrink-0 font-medium" style={{ color: 'var(--av-muted)' }}>
@@ -727,7 +764,6 @@ export function IptvModule({
             </div>
           )}
 
-          {/* Channels */}
           <div className="flex-1 overflow-y-auto space-y-2 pr-1">
             {filteredChannels.map((ch) => {
               const isFav = favoriteChannelIds.includes(ch.id);

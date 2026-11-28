@@ -20,6 +20,7 @@ interface AssistantMessage {
 interface AssistantModuleProps {
   driveMode: DriveMode;
   geminiConfigured: boolean;
+  geminiModel: string;
   isDark: boolean;
   online: boolean;
   onExecuteAction: (res: AssistantActionResult) => void;
@@ -39,6 +40,7 @@ const SAMPLE_COMMANDS = [
 export function AssistantModule({
   driveMode,
   geminiConfigured,
+  geminiModel,
   isDark,
   online,
   onExecuteAction,
@@ -177,7 +179,7 @@ export function AssistantModule({
             style={{ color: geminiConfigured ? '#10B981' : '#F59E0B' }}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>{geminiConfigured ? 'Sunucu Gemini Hazır' : 'GEMINI_API_KEY Bekleniyor'}</span>
+            <span>{geminiConfigured ? `Sunucu Gemini Hazır (${geminiModel})` : 'GEMINI_API_KEY Bekleniyor'}</span>
           </span>
         </div>
       </div>

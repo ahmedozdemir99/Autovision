@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -95,10 +96,11 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.okhttp)
 
-    // Opsiyonel LibVLC motoru (kullanıcı etkinleştirdiğinde Gradle üzerinden açılır):
-    // implementation("org.videolan.android:libvlc-all:3.6.0")
+    // Alternatif LibVLC motoru (ARM64 uyumlu)
+    implementation(libs.libvlc.all)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

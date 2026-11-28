@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Play, Search, Star, History, ListVideo, AlertCircle, Link2 } from 'lucide-react';
 import { DriveMode, ModuleId, YoutubeSavedItem } from '../../types/autovision';
 import { extractYoutubeId } from '../../utils/parsers';
@@ -8,8 +8,13 @@ interface YoutubeModuleProps {
   driveMode: DriveMode;
   onSwitchModule: (id: ModuleId) => void;
   youtubeConfigured: boolean;
+  quotaUsedToday: number;
+  quotaLimit: number;
+  onUpdateQuota: (used: number, limit: number) => void;
   favorites: YoutubeSavedItem[];
   onToggleFavorite: (item: YoutubeSavedItem) => void;
+  pendingYoutubeItem: YoutubeSavedItem | null;
+  onClearPendingYoutubeItem: () => void;
   onLog: (level: 'info' | 'warning' | 'error', source: string, message: string, code?: string) => void;
 }
 
@@ -22,29 +27,39 @@ interface SearchResultItem {
   thumbnail: string;
 }
 
+const YT_HISTORY_KEY = 'autovisionx_yt_history_v1';
+
 export function YoutubeModule({
   driveMode,
   onSwitchModule,
   youtubeConfigured,
+  quotaUsedToday,
+  quotaLimit,
+  onUpdateQuota,
   favorites,
   onToggleFavorite,
+  pendingYoutubeItem,
+  onClearPendingYoutubeItem,
   onLog,
 }: YoutubeModuleProps) {
   const [searchType, setSearchType] = useState<'video' | 'channel' | 'playlist'>('video');
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [lastCached, setLastCached] = useState<boolean | null>(null);
   const [results, setResults] = useState<SearchResultItem[]>([]);
 
   const [directInput, setDirectInput] = useState('');
   const [activeEmbed, setActiveEmbed] = useState<{ id: string; kind: 'video' | 'playlist'; title: string } | null>(
     null,
   );
-  const [history, setHistory] = useState<YoutubeSavedItem[]>([]);
-
-  if (driveMode === 'driving') {
-    return <ParkLockBanner featureName="YouTube Video Modülü" onSwitchModule={onSwitchModule} />;
-  }
+  const [history, setHistory] = useState<YoutubeSavedItem[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(YT_HISTORY_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const openEmbed = (id: string, kind: 'video' | 'playlist', title: string, channelTitle?: string) => {
     setActiveEmbed({ id, kind, title });
@@ -55,8 +70,32 @@ export function YoutubeModule({
       kind,
       addedAt: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
     };
-    setHistory((prev) => [entry, ...prev.filter((h) => h.id !== id)].slice(0, 12));
+    setHistory((prev) => {
+      const next = [entry, ...prev.filter((h) => h.id !== id)].slice(0, 12);
+      try {
+        localStorage.setItem(YT_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // Depolama sınırı
+      }
+      return next;
+    });
   };
+
+  useEffect(() => {
+    if (driveMode === 'parked' && pendingYoutubeItem) {
+      openEmbed(
+        pendingYoutubeItem.id,
+        pendingYoutubeItem.kind === 'playlist' ? 'playlist' : 'video',
+        pendingYoutubeItem.title,
+        pendingYoutubeItem.channelTitle,
+      );
+      onClearPendingYoutubeItem();
+    }
+  }, [driveMode, pendingYoutubeItem, onClearPendingYoutubeItem]);
+
+  if (driveMode === 'driving') {
+    return <ParkLockBanner featureName="YouTube Video Modülü" onSwitchModule={onSwitchModule} />;
+  }
 
   const handleApiSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,12 +107,17 @@ export function YoutubeModule({
         `/api/youtube/search?q=${encodeURIComponent(query.trim())}&type=${searchType}`,
       );
       const data = await res.json();
+      if (typeof data.quotaUsedToday === 'number' && typeof data.quotaLimit === 'number') {
+        onUpdateQuota(data.quotaUsedToday, data.quotaLimit);
+      }
       if (!res.ok) {
         setSearchError(data.error || 'YouTube araması başarısız oldu.');
         onLog('warning', 'YouTube API', data.error || 'YouTube API yapılandırılmadı');
         setResults([]);
+        setLastCached(null);
         return;
       }
+      setLastCached(Boolean(data.cached));
       setResults(data.items || []);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ağ hatası';
@@ -116,12 +160,19 @@ export function YoutubeModule({
               Reklam veya DRM atlatma içermez · Yalnızca park halinde telefon veya izinli araç ekranında kullanılır
             </p>
           </div>
-          <span className="text-xs" style={{ color: youtubeConfigured ? '#10B981' : 'var(--av-muted)' }}>
-            {youtubeConfigured ? 'Sunucu API Anahtarı Etkin' : 'Doğrudan Gömülü URL Modu'}
-          </span>
+          <div className="text-right text-xs space-y-0.5">
+            <div style={{ color: youtubeConfigured ? '#10B981' : 'var(--av-muted)' }}>
+              {youtubeConfigured ? 'Sunucu API Anahtarı Etkin' : 'Doğrudan Gömülü URL Modu'}
+            </div>
+            {youtubeConfigured && (
+              <div className="font-mono-tabular text-[11px]" style={{ color: 'var(--av-muted)' }}>
+                Günlük Kota: {quotaUsedToday}/{quotaLimit}
+                {lastCached !== null ? (lastCached ? ' · Önbellekten' : ' · Canlı API') : ''}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Official YouTube Data API v3 Search */}
         <form onSubmit={handleApiSearch} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <select
             value={searchType}
@@ -162,7 +213,6 @@ export function YoutubeModule({
           </button>
         </form>
 
-        {/* Direct Official Embed by URL / ID */}
         <form onSubmit={handleOpenDirectUrl} className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           <div className="md:col-span-10 relative">
             <Link2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--av-muted)' }} />
@@ -200,7 +250,6 @@ export function YoutubeModule({
         )}
       </div>
 
-      {/* Player + Favorites / History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div
           className="lg:col-span-8 rounded-2xl border overflow-hidden"
@@ -333,7 +382,7 @@ export function YoutubeModule({
             </div>
             {history.length === 0 ? (
               <p className="text-xs" style={{ color: 'var(--av-muted)' }}>
-                Bu oturumda henüz video açılmadı.
+                Henüz video açılmadı.
               </p>
             ) : (
               <div className="space-y-2">

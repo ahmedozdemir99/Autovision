@@ -1,26 +1,35 @@
 import { Star, Radio, Tv, Play, MapPin } from 'lucide-react';
-import { STARTER_RADIO_STATIONS, PUBLIC_LEGAL_TEST_CHANNELS } from '../../data/starterMedia';
-import { ModuleId, RadioStation, SavedLocation, YoutubeSavedItem } from '../../types/autovision';
+import { STARTER_RADIO_STATIONS } from '../../data/starterMedia';
+import { IptvChannel, ModuleId, RadioStation, SavedLocation, YoutubeSavedItem } from '../../types/autovision';
 
 interface FavoritesModuleProps {
   favoriteRadioIds: string[];
+  customRadioStations: RadioStation[];
   favoriteChannelIds: string[];
+  iptvChannels: IptvChannel[];
   youtubeFavorites: YoutubeSavedItem[];
   locations: SavedLocation[];
   onPlayRadio: (station: RadioStation, queue: RadioStation[]) => void;
+  onPlayIptvChannel: (channel: IptvChannel) => void;
+  onOpenYoutubeFavorite: (item: YoutubeSavedItem) => void;
   onSwitchModule: (id: ModuleId) => void;
 }
 
 export function FavoritesModule({
   favoriteRadioIds,
+  customRadioStations,
   favoriteChannelIds,
+  iptvChannels,
   youtubeFavorites,
   locations,
   onPlayRadio,
+  onPlayIptvChannel,
+  onOpenYoutubeFavorite,
   onSwitchModule,
 }: FavoritesModuleProps) {
-  const favRadios = STARTER_RADIO_STATIONS.filter((r) => favoriteRadioIds.includes(r.id));
-  const favChannels = PUBLIC_LEGAL_TEST_CHANNELS.filter((c) => favoriteChannelIds.includes(c.id));
+  const allRadios = [...STARTER_RADIO_STATIONS, ...customRadioStations];
+  const favRadios = allRadios.filter((r) => favoriteRadioIds.includes(r.id));
+  const favChannels = iptvChannels.filter((c) => favoriteChannelIds.includes(c.id));
 
   return (
     <div className="space-y-4">
@@ -33,12 +42,11 @@ export function FavoritesModule({
           <span>Birleşik Favoriler Merkezi</span>
         </h1>
         <p className="text-xs mt-0.5" style={{ color: 'var(--av-muted)' }}>
-          Radyo istasyonları, Canlı TV kanalları, YouTube ve kayıtlı konum kısayollarınız
+          Radyo istasyonları, içe aktarılan Canlı TV kanalları, YouTube ve kayıtlı konum kısayollarınız
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Radyo Favorileri */}
         <div
           className="rounded-2xl border p-4 space-y-3"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -76,7 +84,6 @@ export function FavoritesModule({
           )}
         </div>
 
-        {/* Canlı TV Favorileri */}
         <div
           className="rounded-2xl border p-4 space-y-3"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -95,7 +102,7 @@ export function FavoritesModule({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => onSwitchModule('tv')}
+                  onClick={() => onPlayIptvChannel(c)}
                   className="w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer"
                   style={{ backgroundColor: 'var(--av-bg)', borderColor: 'var(--av-border)' }}
                 >
@@ -107,8 +114,8 @@ export function FavoritesModule({
                       {c.group} · {c.country}
                     </div>
                   </div>
-                  <span className="text-xs" style={{ color: 'var(--av-accent)' }}>
-                    TV&apos;de Aç
+                  <span className="text-xs font-medium" style={{ color: 'var(--av-accent)' }}>
+                    Oynat
                   </span>
                 </button>
               ))}
@@ -116,7 +123,6 @@ export function FavoritesModule({
           )}
         </div>
 
-        {/* YouTube Favorileri */}
         <div
           className="rounded-2xl border p-4 space-y-3"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -135,18 +141,20 @@ export function FavoritesModule({
                 <button
                   key={y.id}
                   type="button"
-                  onClick={() => onSwitchModule('youtube')}
-                  className="w-full p-3 rounded-xl border text-left text-xs cursor-pointer"
+                  onClick={() => onOpenYoutubeFavorite(y)}
+                  className="w-full p-3 rounded-xl border text-left text-xs flex items-center justify-between cursor-pointer"
                   style={{ backgroundColor: 'var(--av-bg)', borderColor: 'var(--av-border)', color: 'var(--av-text)' }}
                 >
-                  {y.title}
+                  <span className="truncate">{y.title}</span>
+                  <span className="shrink-0 ml-2" style={{ color: 'var(--av-accent)' }}>
+                    Aç
+                  </span>
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Konumlar */}
         <div
           className="rounded-2xl border p-4 space-y-3"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}

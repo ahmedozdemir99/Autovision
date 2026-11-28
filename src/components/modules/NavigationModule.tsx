@@ -1,21 +1,33 @@
 import { useState } from 'react';
-import { Navigation, MapPin, Home, Briefcase, Star, ExternalLink, Plus, Mic } from 'lucide-react';
+import { Navigation, MapPin, Home, Briefcase, Star, ExternalLink, Plus, Mic, Trash2 } from 'lucide-react';
 import { SavedLocation } from '../../types/autovision';
 
 interface NavigationModuleProps {
-  geoPosition: { lat: number; lng: number; accuracy?: number } | null;
+  geoPosition: {
+    lat: number;
+    lng: number;
+    accuracy?: number;
+    speedMps?: number | null;
+    headingDeg?: number | null;
+  } | null;
   geoError: string | null;
+  geoWatching: boolean;
   onRequestGeo: () => void;
+  onToggleWatchGeo: () => void;
   locations: SavedLocation[];
   onAddLocation: (loc: SavedLocation) => void;
+  onRemoveLocation: (id: string) => void;
 }
 
 export function NavigationModule({
   geoPosition,
   geoError,
+  geoWatching,
   onRequestGeo,
+  onToggleWatchGeo,
   locations,
   onAddLocation,
+  onRemoveLocation,
 }: NavigationModuleProps) {
   const [searchDest, setSearchDest] = useState('');
   const [labelInput, setLabelInput] = useState('');
@@ -63,9 +75,13 @@ export function NavigationModule({
     setAddressInput('');
   };
 
+  const realSpeedKmh =
+    geoPosition?.speedMps !== null && geoPosition?.speedMps !== undefined && geoPosition.speedMps >= 0
+      ? Math.round(geoPosition.speedMps * 3.6)
+      : null;
+
   return (
     <div className="space-y-4">
-      {/* Header & Real Geolocation */}
       <div
         className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
         style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -80,18 +96,31 @@ export function NavigationModule({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onRequestGeo}
-          className="px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer"
-          style={{ backgroundColor: 'var(--av-accent)', color: '#080C12' }}
-        >
-          <MapPin className="w-4 h-4" />
-          <span>{geoPosition ? 'Konumu Güncelle' : 'GPS Konumunu Al'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleWatchGeo}
+            className="px-3.5 py-2.5 rounded-xl border text-xs font-medium cursor-pointer"
+            style={{
+              backgroundColor: geoWatching ? 'var(--av-accent-soft)' : 'var(--av-surface-2)',
+              borderColor: geoWatching ? 'var(--av-accent)' : 'var(--av-border)',
+              color: geoWatching ? 'var(--av-accent)' : 'var(--av-text)',
+            }}
+          >
+            {geoWatching ? 'Canlı Takibi Durdur' : 'Canlı GPS Takibi'}
+          </button>
+          <button
+            type="button"
+            onClick={onRequestGeo}
+            className="px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            style={{ backgroundColor: 'var(--av-accent)', color: '#080C12' }}
+          >
+            <MapPin className="w-4 h-4" />
+            <span>{geoPosition ? 'Konumu Güncelle' : 'GPS Konumunu Al'}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Live Coordinate Card */}
       <div
         className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-4"
         style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -101,9 +130,14 @@ export function NavigationModule({
             Cihaz Konum Durumu
           </div>
           {geoPosition ? (
-            <div className="font-mono-tabular text-sm font-semibold" style={{ color: 'var(--av-text)' }}>
-              Enlem: {geoPosition.lat.toFixed(6)} · Boylam: {geoPosition.lng.toFixed(6)}
-              {typeof geoPosition.accuracy === 'number' && ` (±${Math.round(geoPosition.accuracy)} m)`}
+            <div className="font-mono-tabular text-sm font-semibold flex flex-wrap gap-3" style={{ color: 'var(--av-text)' }}>
+              <span>
+                Enlem: {geoPosition.lat.toFixed(6)} · Boylam: {geoPosition.lng.toFixed(6)}
+              </span>
+              {typeof geoPosition.accuracy === 'number' && (
+                <span style={{ color: 'var(--av-muted)' }}>(±{Math.round(geoPosition.accuracy)} m)</span>
+              )}
+              {realSpeedKmh !== null && <span>GPS Hız: {realSpeedKmh} km/sa</span>}
             </div>
           ) : (
             <div className="text-xs" style={{ color: 'var(--av-muted)' }}>
@@ -130,7 +164,6 @@ export function NavigationModule({
         )}
       </div>
 
-      {/* Destination Search & Launch */}
       <div
         className="rounded-2xl border p-4 space-y-3"
         style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -195,7 +228,6 @@ export function NavigationModule({
         </div>
       </div>
 
-      {/* Saved Locations + Add Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div
           className="lg:col-span-7 rounded-2xl border p-4 space-y-3"
@@ -257,6 +289,14 @@ export function NavigationModule({
                     >
                       Waze
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveLocation(loc.id)}
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-rose-400 cursor-pointer"
+                      aria-label="Konumu Sil"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}

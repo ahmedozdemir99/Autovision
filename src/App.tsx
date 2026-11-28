@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AUTOMOTIVE_THEMES } from './data/themes';
 import { INITIAL_DASHBOARD_CARDS } from './data/platformMatrix';
-import { STARTER_RADIO_STATIONS } from './data/starterMedia';
+import { PUBLIC_LEGAL_TEST_CHANNELS, STARTER_RADIO_STATIONS } from './data/starterMedia';
 import { useDeviceTelemetry } from './hooks/useDeviceTelemetry';
 import { useAudioEngine } from './hooks/useAudioEngine';
 import { TopBar } from './components/TopBar';
@@ -27,16 +27,20 @@ import {
   DashboardCardConfig,
   DiagnosticLogEntry,
   DriveMode,
+  EpgProgramme,
   IconScale,
+  IptvChannel,
+  IptvPlaylist,
   LocalMediaItem,
   ModuleId,
+  RadioStation,
   SavedLocation,
   ScreenInch,
   ThemeId,
   YoutubeSavedItem,
 } from './types/autovision';
 
-const PREFS_KEY = 'autovisionx_prefs_v1';
+const PREFS_KEY = 'autovisionx_prefs_v2';
 
 const SCREEN_MAX_WIDTH: Record<ScreenInch | 'full', string> = {
   full: '100%',
@@ -45,6 +49,14 @@ const SCREEN_MAX_WIDTH: Record<ScreenInch | 'full', string> = {
   '9': '1040px',
   '10': '1160px',
   '12': '1360px',
+};
+
+const DEFAULT_PLAYLIST: IptvPlaylist = {
+  id: 'public-legal',
+  name: 'Kamuya Açık Yasal Test Yayınları',
+  sourceType: 'manual',
+  channelCount: PUBLIC_LEGAL_TEST_CHANNELS.length,
+  addedAt: 'Varsayılan',
 };
 
 export default function App() {
@@ -59,20 +71,38 @@ export default function App() {
   const [screenInch, setScreenInch] = useState<ScreenInch | 'full'>('full');
   const [bufferSec, setBufferSec] = useState<number>(20);
 
+  const [playlists, setPlaylists] = useState<IptvPlaylist[]>([DEFAULT_PLAYLIST]);
+  const [iptvChannels, setIptvChannels] = useState<IptvChannel[]>(PUBLIC_LEGAL_TEST_CHANNELS);
+  const [epgProgrammes, setEpgProgrammes] = useState<EpgProgramme[]>([]);
+  const [recentChannelIds, setRecentChannelIds] = useState<string[]>([]);
+  const [pendingChannelToPlay, setPendingChannelToPlay] = useState<IptvChannel | null>(null);
+  const [pendingYoutubeItem, setPendingYoutubeItem] = useState<YoutubeSavedItem | null>(null);
+
+  const [customRadioStations, setCustomRadioStations] = useState<RadioStation[]>([]);
   const [favoriteRadioIds, setFavoriteRadioIds] = useState<string[]>(['radio-trt-radyo1', 'radio-trt-fm']);
   const [favoriteChannelIds, setFavoriteChannelIds] = useState<string[]>(['pub-trt-haber']);
   const [youtubeFavorites, setYoutubeFavorites] = useState<YoutubeSavedItem[]>([]);
   const [locations, setLocations] = useState<SavedLocation[]>([]);
   const [localMedia, setLocalMedia] = useState<LocalMediaItem[]>([]);
 
-  const [geoPosition, setGeoPosition] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
+  const [geoPosition, setGeoPosition] = useState<{
+    lat: number;
+    lng: number;
+    accuracy?: number;
+    speedMps?: number | null;
+    headingDeg?: number | null;
+  } | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const [geoWatching, setGeoWatching] = useState(false);
+  const geoWatchIdRef = useRef<number | null>(null);
 
   const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [geminiModel, setGeminiModel] = useState<string>('gemini-4-hydrogen');
   const [youtubeConfigured, setYoutubeConfigured] = useState(false);
+  const [youtubeQuotaUsed, setYoutubeQuotaUsed] = useState<number>(0);
+  const [youtubeQuotaLimit, setYoutubeQuotaLimit] = useState<number>(10000);
   const [logs, setLogs] = useState<DiagnosticLogEntry[]>([]);
 
-  // Load saved preferences on mount
   useEffect(() => {
     try {
       const raw = localStorage.getItem(PREFS_KEY);
@@ -83,6 +113,12 @@ export default function App() {
         if (Array.isArray(parsed.cards)) setCards(parsed.cards);
         if (parsed.iconScale) setIconScale(parsed.iconScale);
         if (typeof parsed.bufferSec === 'number') setBufferSec(parsed.bufferSec);
+        if (Array.isArray(parsed.playlists) && parsed.playlists.length > 0) setPlaylists(parsed.playlists);
+        if (Array.isArray(parsed.iptvChannels) && parsed.iptvChannels.length > 0) {
+          setIptvChannels(parsed.iptvChannels);
+        }
+        if (Array.isArray(parsed.recentChannelIds)) setRecentChannelIds(parsed.recentChannelIds);
+        if (Array.isArray(parsed.customRadioStations)) setCustomRadioStations(parsed.customRadioStations);
         if (Array.isArray(parsed.favoriteRadioIds)) setFavoriteRadioIds(parsed.favoriteRadioIds);
         if (Array.isArray(parsed.favoriteChannelIds)) setFavoriteChannelIds(parsed.favoriteChannelIds);
         if (Array.isArray(parsed.youtubeFavorites)) setYoutubeFavorites(parsed.youtubeFavorites);
@@ -93,7 +129,6 @@ export default function App() {
     }
   }, []);
 
-  // Save preferences
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -104,6 +139,10 @@ export default function App() {
           cards,
           iconScale,
           bufferSec,
+          playlists,
+          iptvChannels: iptvChannels.slice(0, 500),
+          recentChannelIds,
+          customRadioStations,
           favoriteRadioIds,
           favoriteChannelIds,
           youtubeFavorites,
@@ -119,11 +158,23 @@ export default function App() {
     cards,
     iconScale,
     bufferSec,
+    playlists,
+    iptvChannels,
+    recentChannelIds,
+    customRadioStations,
     favoriteRadioIds,
     favoriteChannelIds,
     youtubeFavorites,
     locations,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (geoWatchIdRef.current !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      }
+    };
+  }, []);
 
   const addLog = useCallback(
     (level: 'info' | 'warning' | 'error', source: string, message: string, code?: string) => {
@@ -146,13 +197,15 @@ export default function App() {
     [],
   );
 
-  // Probe server health once
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
       .then((data) => {
         setGeminiConfigured(Boolean(data.geminiConfigured));
+        if (typeof data.geminiModel === 'string') setGeminiModel(data.geminiModel);
         setYoutubeConfigured(Boolean(data.youtubeConfigured));
+        if (typeof data.youtubeQuotaUsed === 'number') setYoutubeQuotaUsed(data.youtubeQuotaUsed);
+        if (typeof data.youtubeQuotaLimit === 'number') setYoutubeQuotaLimit(data.youtubeQuotaLimit);
       })
       .catch(() => {
         addLog('warning', 'Sunucu', 'API sağlık kontrolüne ulaşılamadı.', 'HEALTH_ERR');
@@ -161,7 +214,6 @@ export default function App() {
 
   const audioEngine = useAudioEngine({ onLog: addLog });
 
-  // Apply theme CSS variables and dark class
   const activeTheme = useMemo(
     () => AUTOMOTIVE_THEMES.find((t) => t.id === activeThemeId) || AUTOMOTIVE_THEMES[0],
     [activeThemeId],
@@ -199,6 +251,8 @@ export default function App() {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
+          speedMps: pos.coords.speed,
+          headingDeg: pos.coords.heading,
         });
         addLog('info', 'Konum', 'Cihaz GPS konumu güncellendi.');
       },
@@ -211,14 +265,45 @@ export default function App() {
     );
   }, [addLog]);
 
+  const handleToggleWatchGeo = useCallback(() => {
+    if (!('geolocation' in navigator)) {
+      setGeoError('Bu tarayıcı Geolocation API desteklemiyor.');
+      return;
+    }
+    if (geoWatching && geoWatchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      geoWatchIdRef.current = null;
+      setGeoWatching(false);
+      return;
+    }
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGeoError(null);
+        setGeoPosition({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          speedMps: pos.coords.speed,
+          headingDeg: pos.coords.heading,
+        });
+      },
+      (err) => {
+        setGeoError(`Canlı GPS hatası: ${err.message}`);
+        setGeoWatching(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 3000 },
+    );
+    geoWatchIdRef.current = id;
+    setGeoWatching(true);
+  }, [geoWatching]);
+
   const handleAddLocalFiles = useCallback(
     (files: FileList | null) => {
       if (!files || files.length === 0) return;
       const added: LocalMediaItem[] = [];
       Array.from(files).forEach((file) => {
         const isVideo =
-          file.type.startsWith('video/') ||
-          /\.(mp4|mkv|webm|mov|avi)$/i.test(file.name);
+          file.type.startsWith('video/') || /\.(mp4|mkv|webm|mov|avi)$/i.test(file.name);
         added.push({
           id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           name: file.name,
@@ -260,6 +345,10 @@ export default function App() {
     );
   };
 
+  const handleAddOrRestoreCard = (card: DashboardCardConfig) => {
+    setCards((prev) => (prev.some((c) => c.id === card.id) ? prev : [...prev, card]));
+  };
+
   const handleToggleFavoriteRadio = (id: string) => {
     setFavoriteRadioIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -286,10 +375,14 @@ export default function App() {
     setIconScale('standard');
     setScreenInch('full');
     setBufferSec(20);
+    setPlaylists([DEFAULT_PLAYLIST]);
+    setIptvChannels(PUBLIC_LEGAL_TEST_CHANNELS);
+    setCustomRadioStations([]);
     addLog('info', 'Ayarlar', 'Sistem tercihleri varsayılana döndürüldü.');
   };
 
   const handleAssistantAction = (res: AssistantActionResult) => {
+    const allRadios = [...STARTER_RADIO_STATIONS, ...customRadioStations];
     switch (res.action) {
       case 'NAVIGATE_MODULE': {
         const mod = res.target as ModuleId | undefined;
@@ -298,15 +391,25 @@ export default function App() {
       }
       case 'PLAY_CHANNEL':
         if (driveMode === 'parked') {
+          if (res.target) {
+            const q = res.target.toLowerCase();
+            const match = iptvChannels.find((c) => c.name.toLowerCase().includes(q));
+            if (match) setPendingChannelToPlay(match);
+          }
           setActiveModule('tv');
         }
         break;
       case 'OPEN_FAVORITE_RADIO': {
+        const targetLower = res.target?.toLowerCase();
+        const namedMatch = targetLower
+          ? allRadios.find((s) => s.name.toLowerCase().includes(targetLower))
+          : undefined;
         const fav =
-          STARTER_RADIO_STATIONS.find((s) => favoriteRadioIds.includes(s.id)) ||
-          STARTER_RADIO_STATIONS[0];
+          namedMatch ||
+          allRadios.find((s) => favoriteRadioIds.includes(s.id)) ||
+          allRadios[0];
         if (fav) {
-          audioEngine.playRadioStation(fav, STARTER_RADIO_STATIONS);
+          audioEngine.playRadioStation(fav, allRadios);
           setActiveModule('radio');
         }
         break;
@@ -391,6 +494,24 @@ export default function App() {
               <IptvModule
                 driveMode={driveMode}
                 onSwitchModule={setActiveModule}
+                playlists={playlists}
+                channels={iptvChannels}
+                epgProgrammes={epgProgrammes}
+                onAddPlaylistWithChannels={(pl, chs) => {
+                  setPlaylists((prev) => [...prev, pl]);
+                  setIptvChannels((prev) => [...prev, ...chs]);
+                }}
+                onRemovePlaylist={(playlistId) => {
+                  setPlaylists((prev) => prev.filter((p) => p.id !== playlistId));
+                  setIptvChannels((prev) => prev.filter((c) => c.playlistId !== playlistId));
+                }}
+                onSetEpgProgrammes={setEpgProgrammes}
+                recentChannelIds={recentChannelIds}
+                onRecordRecentChannel={(cid) =>
+                  setRecentChannelIds((prev) => [cid, ...prev.filter((id) => id !== cid)].slice(0, 8))
+                }
+                pendingChannelToPlay={pendingChannelToPlay}
+                onClearPendingChannel={() => setPendingChannelToPlay(null)}
                 favoriteChannelIds={favoriteChannelIds}
                 onToggleFavoriteChannel={handleToggleFavoriteChannel}
                 onLog={addLog}
@@ -409,6 +530,11 @@ export default function App() {
                 onChangeVolume={audioEngine.setVolume}
                 onPlayStation={audioEngine.playRadioStation}
                 onTogglePlay={audioEngine.togglePlayPause}
+                customStations={customRadioStations}
+                onAddCustomStation={(st) => setCustomRadioStations((prev) => [st, ...prev])}
+                onRemoveCustomStation={(id) =>
+                  setCustomRadioStations((prev) => prev.filter((s) => s.id !== id))
+                }
                 favoriteRadioIds={favoriteRadioIds}
                 onToggleFavoriteRadio={handleToggleFavoriteRadio}
                 sleepMinutesRemaining={audioEngine.sleepMinutesRemaining}
@@ -455,8 +581,16 @@ export default function App() {
                 driveMode={driveMode}
                 onSwitchModule={setActiveModule}
                 youtubeConfigured={youtubeConfigured}
+                quotaUsedToday={youtubeQuotaUsed}
+                quotaLimit={youtubeQuotaLimit}
+                onUpdateQuota={(used, limit) => {
+                  setYoutubeQuotaUsed(used);
+                  setYoutubeQuotaLimit(limit);
+                }}
                 favorites={youtubeFavorites}
                 onToggleFavorite={handleToggleYoutubeFavorite}
+                pendingYoutubeItem={pendingYoutubeItem}
+                onClearPendingYoutubeItem={() => setPendingYoutubeItem(null)}
                 onLog={addLog}
               />
             )}
@@ -465,9 +599,12 @@ export default function App() {
               <NavigationModule
                 geoPosition={geoPosition}
                 geoError={geoError}
+                geoWatching={geoWatching}
                 onRequestGeo={handleRequestGeo}
+                onToggleWatchGeo={handleToggleWatchGeo}
                 locations={locations}
                 onAddLocation={(loc) => setLocations((prev) => [loc, ...prev])}
+                onRemoveLocation={(id) => setLocations((prev) => prev.filter((l) => l.id !== id))}
               />
             )}
 
@@ -475,6 +612,7 @@ export default function App() {
               <AssistantModule
                 driveMode={driveMode}
                 geminiConfigured={geminiConfigured}
+                geminiModel={geminiModel}
                 isDark={isDark}
                 online={telemetry.online}
                 onExecuteAction={handleAssistantAction}
@@ -497,10 +635,20 @@ export default function App() {
             {activeModule === 'favorites' && (
               <FavoritesModule
                 favoriteRadioIds={favoriteRadioIds}
+                customRadioStations={customRadioStations}
                 favoriteChannelIds={favoriteChannelIds}
+                iptvChannels={iptvChannels}
                 youtubeFavorites={youtubeFavorites}
                 locations={locations}
                 onPlayRadio={audioEngine.playRadioStation}
+                onPlayIptvChannel={(ch) => {
+                  setPendingChannelToPlay(ch);
+                  setActiveModule('tv');
+                }}
+                onOpenYoutubeFavorite={(item) => {
+                  setPendingYoutubeItem(item);
+                  setActiveModule('youtube');
+                }}
                 onSwitchModule={setActiveModule}
               />
             )}
@@ -518,6 +666,7 @@ export default function App() {
                 cards={cards}
                 onMoveCard={handleMoveCard}
                 onToggleCardVisibility={handleToggleCardVisibility}
+                onAddOrRestoreCard={handleAddOrRestoreCard}
                 iconScale={iconScale}
                 onChangeIconScale={setIconScale}
                 screenInch={screenInch}

@@ -1,0 +1,223 @@
+package com.autovisionx.app.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.autovisionx.app.car.VehicleParkStateMonitor
+import com.autovisionx.app.core.model.MediaEngineType
+import com.autovisionx.app.core.model.ObdReadOnlySnapshot
+import com.autovisionx.app.core.model.PlaybackUiState
+import com.autovisionx.app.core.model.RadioStation
+import com.autovisionx.app.core.model.StarterMediaCatalog
+import com.autovisionx.app.core.model.VehicleDriveState
+import com.autovisionx.app.data.local.ChannelDao
+import com.autovisionx.app.data.local.ChannelEntity
+import com.autovisionx.app.data.preferences.UserPreferences
+import com.autovisionx.app.data.preferences.UserPreferencesRepository
+import com.autovisionx.app.iptv.M3uParser
+import com.autovisionx.app.media.PlaybackEngine
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.UUID
+import javax.inject.Inject
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    private val channelDao: ChannelDao,
+    private val preferencesRepository: UserPreferencesRepository,
+    val playbackEngine: PlaybackEngine,
+    private val okHttpClient: OkHttpClient
+) : ViewModel() {
+
+    val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+
+    val channels: StateFlow<List<ChannelEntity>> = channelDao.observeAllChannels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playbackState: StateFlow<PlaybackUiState> = playbackEngine.state
+
+    val radioStations: List<RadioStation> = StarterMediaCatalog.starterRadioStations
+
+    // Güvenli varsayılan: araç hız sensörü PARKED veya kullanıcı parkta olduğunu onaylamadıkça UNKNOWN kalır
+    private val _manualParkConfirmed = MutableStateFlow(false)
+
+    val driveState: StateFlow<VehicleDriveState> = combine(
+        VehicleParkStateMonitor.carDriveState,
+        _manualParkConfirmed
+    ) { carSensorState, manualConfirmed ->
+        when {
+            carSensorState == VehicleDriveState.DRIVING -> VehicleDriveState.DRIVING
+            carSensorState == VehicleDriveState.PARKED -> VehicleDriveState.PARKED
+            manualConfirmed -> VehicleDriveState.PARKED
+            else -> VehicleDriveState.UNKNOWN
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), VehicleDriveState.UNKNOWN)
+
+    private val _obdSnapshot = MutableStateFlow(ObdReadOnlySnapshot(connected = false))
+    val obdSnapshot: StateFlow<ObdReadOnlySnapshot> = _obdSnapshot.asStateFlow()
+
+    private val _importStatus = MutableStateFlow<String?>(null)
+    val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            if (channelDao.observeAllChannels().first().isEmpty()) {
+                val starterEntities = StarterMediaCatalog.starterChannels.map { ch ->
+                    ChannelEntity(
+                        id = ch.id,
+                        playlistId = "starter",
+                        name = ch.name,
+                        streamUrl = ch.streamUrl,
+                        logoUrl = ch.logoUrl,
+                        groupTitle = ch.groupTitle,
+                        country = ch.country,
+                        epgId = ch.epgId,
+                        isFavorite = ch.id == "pub-trt-haber"
+                    )
+                }
+                channelDao.upsertAll(starterEntities)
+            }
+        }
+    }
+
+    fun setManualParkConfirmed(confirmed: Boolean) {
+        _manualParkConfirmed.value = confirmed
+        if (!confirmed || VehicleParkStateMonitor.carDriveState.value == VehicleDriveState.DRIVING) {
+            if (playbackState.value.isVideo) {
+                playbackEngine.stopAll()
+            }
+        }
+    }
+
+    fun playIptvChannel(channel: ChannelEntity) {
+        if (driveState.value != VehicleDriveState.PARKED) {
+            _importStatus.value = "Güvenlik kilidi: Park durumu doğrulanmadan video oynatılamaz."
+            return
+        }
+        val prefs = preferences.value
+        val engine = if (prefs.preferredEngine == "libvlc") MediaEngineType.LIBVLC else MediaEngineType.MEDIA3
+        playbackEngine.playStream(
+            url = channel.streamUrl,
+            title = channel.name,
+            subtitle = channel.groupTitle,
+            isVideo = true,
+            engine = engine,
+            bufferSeconds = prefs.bufferSeconds,
+            hwAccel = prefs.hardwareAccelEnabled
+        )
+        viewModelScope.launch {
+            channelDao.markWatched(channel.id, System.currentTimeMillis())
+        }
+    }
+
+    fun playRadioStation(station: RadioStation) {
+        val prefs = preferences.value
+        val engine = if (prefs.preferredEngine == "libvlc") MediaEngineType.LIBVLC else MediaEngineType.MEDIA3
+        playbackEngine.playStream(
+            url = station.streamUrl,
+            title = station.name,
+            subtitle = station.genre,
+            isVideo = false,
+            engine = engine,
+            bufferSeconds = prefs.bufferSeconds,
+            hwAccel = prefs.hardwareAccelEnabled
+        )
+    }
+
+    fun togglePlayPause() {
+        playbackEngine.togglePlayPause()
+    }
+
+    fun selectEngine(engine: MediaEngineType) {
+        val prefs = preferences.value
+        val key = if (engine == MediaEngineType.LIBVLC) "libvlc" else "media3"
+        viewModelScope.launch {
+            preferencesRepository.setPlaybackConfig(prefs.bufferSeconds, key, prefs.hardwareAccelEnabled)
+        }
+    }
+
+    fun setBufferSeconds(seconds: Int) {
+        val prefs = preferences.value
+        viewModelScope.launch {
+            preferencesRepository.setPlaybackConfig(seconds, prefs.preferredEngine, prefs.hardwareAccelEnabled)
+        }
+    }
+
+    fun importM3uPlaylist(rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            _importStatus.value = "Yalnızca geçerli http:// veya https:// M3U adresleri desteklenir."
+            return
+        }
+        _importStatus.value = "Liste indiriliyor..."
+        viewModelScope.launch {
+            val resultMessage = withContext(Dispatchers.IO) {
+                try {
+                    val request = Request.Builder()
+                        .url(trimmed)
+                        .header("User-Agent", "AutoVisionX-Android/1.0")
+                        .build()
+                    okHttpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            return@withContext "Liste indirilemedi (HTTP ${response.code})."
+                        }
+                        val body = response.body?.string().orEmpty()
+                        if (body.length > 4 * 1024 * 1024) {
+                            return@withContext "Liste 4 MB sınırını aşıyor."
+                        }
+                        val parsed = M3uParser.parse(body)
+                        if (parsed.isEmpty()) {
+                            return@withContext "Listede geçerli kanal bulunamadı."
+                        }
+                        val playlistId = UUID.nameUUIDFromBytes(trimmed.toByteArray()).toString()
+                        val entities = parsed.map { ch ->
+                            ChannelEntity(
+                                id = ch.id,
+                                playlistId = playlistId,
+                                name = ch.name,
+                                streamUrl = ch.streamUrl,
+                                logoUrl = ch.logoUrl,
+                                groupTitle = ch.groupTitle,
+                                country = ch.country,
+                                epgId = ch.epgId
+                            )
+                        }
+                        channelDao.upsertAll(entities)
+                        "${entities.size} kanal başarıyla içe aktarıldı."
+                    }
+                } catch (e: Exception) {
+                    "İçe aktarma hatası: ${e.localizedMessage ?: "Ağ hatası"}"
+                }
+            }
+            _importStatus.value = resultMessage
+        }
+    }
+
+    fun selectTheme(themeId: String, isDark: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setTheme(themeId, isDark)
+        }
+    }
+
+    fun toggleChannelFavorite(channelId: String, favorite: Boolean) {
+        viewModelScope.launch {
+            channelDao.setFavorite(channelId, favorite)
+        }
+    }
+
+    override fun onCleared() {
+        playbackEngine.release()
+        super.onCleared()
+    }
+}

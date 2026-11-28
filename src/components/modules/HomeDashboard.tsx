@@ -15,6 +15,8 @@ import {
   Code2,
   MapPin,
   Lock,
+  FolderOpen,
+  Star,
 } from 'lucide-react';
 import { NowPlayingTrack } from '../../hooks/useAudioEngine';
 import { DashboardCardConfig, DriveMode, ModuleId } from '../../types/autovision';
@@ -43,6 +45,8 @@ const CARD_ICON_MAP: Partial<Record<ModuleId, typeof Play>> = {
   navigation: Navigation,
   assistant: Bot,
   connection: Cable,
+  files: FolderOpen,
+  favorites: Star,
 };
 
 export function HomeDashboard({
@@ -65,9 +69,7 @@ export function HomeDashboard({
 
   return (
     <div className="space-y-4">
-      {/* Top 2-Column Split matching attached AutoVision X cockpit */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Navigation Card (8 cols) */}
         <div
           className="lg:col-span-8 rounded-2xl border relative overflow-hidden min-h-[220px] flex flex-col justify-between p-5"
           style={{
@@ -75,7 +77,6 @@ export function HomeDashboard({
             borderColor: 'var(--av-border)',
           }}
         >
-          {/* Architectural road grid vector backdrop */}
           <svg
             viewBox="0 0 640 240"
             className="absolute inset-0 w-full h-full opacity-80 pointer-events-none"
@@ -156,7 +157,6 @@ export function HomeDashboard({
           </div>
         </div>
 
-        {/* Right: Now Playing Card (4 cols) */}
         <div
           className="lg:col-span-4 rounded-2xl border p-5 flex flex-col justify-between min-h-[220px]"
           style={{
@@ -247,12 +247,12 @@ export function HomeDashboard({
         </div>
       </div>
 
-      {/* Middle Row: 4 Primary Customizable Module Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {visibleCards.map((card) => {
           const Icon = CARD_ICON_MAP[card.id] || Play;
           const isParkRestricted =
-            driveMode === 'driving' && (card.id === 'youtube' || card.id === 'tv' || card.id === 'video');
+            driveMode === 'driving' &&
+            (card.id === 'youtube' || card.id === 'tv' || card.id === 'video' || card.id === 'files');
           return (
             <button
               key={card.id}
@@ -292,7 +292,6 @@ export function HomeDashboard({
         })}
       </div>
 
-      {/* Secondary Quick Access Strip for System & Engineering Modules */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
           { id: 'assistant' as ModuleId, title: 'Gemini Asistan', sub: 'Türkçe sesli komut', icon: Bot },

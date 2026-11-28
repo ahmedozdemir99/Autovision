@@ -1,0 +1,19 @@
+AutoVision X — Açık Kaynak Bileşen ve Mimari Araştırma Bildirimi (NOTICE)
+=======================================================================
+
+1. Fermata Mimari Araştırması (GNU GPL v3.0)
+- Kaynak: https://github.com/AndreyPavlenko/Fermata
+- Geliştirici: Andrey Pavlenko
+- Kapsam: AutoVision X geliştirme sürecinde Android Auto medya tarama servisi
+  (MediaBrowserService / MediaLibraryService), MediaSession kontrolleri ve
+  IPTV oynatma kararlılığı mimari referans olarak incelenmiştir.
+- AutoVision X kaynak kodları sıfırdan Kotlin + Jetpack Compose + AndroidX Media3
+  ile yazılmıştır. Root yetkisi, değiştirilmiş Android Auto APK'sı veya platform
+  kısıtlamalarını aşan yansıtma yöntemleri içermez.
+
+2. Üçüncü Taraf Kütüphaneler
+- AndroidX Media3 (ExoPlayer, HLS, MediaLibraryService) — Apache License 2.0
+- AndroidX Car App Library — Apache License 2.0
+- LibVLC Android (`org.videolan.android:libvlc-all`) — LGPL v2.1+
+- OkHttp — Apache License 2.0
+- Dagger Hilt — Apache License 2.0

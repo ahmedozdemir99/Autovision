@@ -1,110 +1,178 @@
 package com.autovisionx.app
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.autovisionx.app.core.model.VehicleDriveState
+import com.autovisionx.app.ui.screens.CockpitTab
+import com.autovisionx.app.ui.screens.CockpitTopBar
+import com.autovisionx.app.ui.screens.ConnectionDiagnosticsScreen
+import com.autovisionx.app.ui.screens.HomeCockpitScreen
+import com.autovisionx.app.ui.screens.IptvScreen
+import com.autovisionx.app.ui.screens.ObdScreen
+import com.autovisionx.app.ui.screens.RadioScreen
+import com.autovisionx.app.ui.theme.AutoVisionThemes
+import com.autovisionx.app.ui.viewmodel.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
-
-private val AutoVisionDarkColors = darkColorScheme(
-    primary = Color(0xFF22D3EE),
-    background = Color(0xFF080C12),
-    surface = Color(0xFF111824),
-    onBackground = Color(0xFFF1F5F9),
-    onSurface = Color(0xFFF1F5F9)
-)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = AutoVisionDarkColors) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AutoVisionPhoneDashboard()
-                }
+            val viewModel: MainViewModel = hiltViewModel()
+            val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+            val driveState by viewModel.driveState.collectAsStateWithLifecycle()
+            val obd by viewModel.obdSnapshot.collectAsStateWithLifecycle()
+            val channels by viewModel.channels.collectAsStateWithLifecycle()
+            val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+            val importStatus by viewModel.importStatus.collectAsStateWithLifecycle()
+
+            MaterialTheme(colorScheme = AutoVisionThemes.colorSchemeFor(prefs.themeId, prefs.isDarkTheme)) {
+                AutoVisionPhoneShell(
+                    viewModel = viewModel,
+                    driveState = driveState,
+                    channelCount = channels.size,
+                    isDark = prefs.isDarkTheme,
+                    themeId = prefs.themeId,
+                    obdConnected = obd.connected,
+                    onTogglePark = {
+                        viewModel.setManualParkConfirmed(driveState != VehicleDriveState.PARKED)
+                    },
+                    onToggleTheme = {
+                        viewModel.selectTheme(prefs.themeId, !prefs.isDarkTheme)
+                    },
+                    content = { tab, onSelectTab ->
+                        when (tab) {
+                            CockpitTab.HOME -> HomeCockpitScreen(
+                                driveState = driveState,
+                                playback = playback,
+                                prefs = prefs,
+                                channelCount = channels.size,
+                                obd = obd,
+                                onSelectTab = onSelectTab,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onSelectTheme = { id -> viewModel.selectTheme(id, prefs.isDarkTheme) }
+                            )
+                            CockpitTab.TV -> IptvScreen(
+                                driveState = driveState,
+                                channels = channels,
+                                playback = playback,
+                                playbackEngine = viewModel.playbackEngine,
+                                prefs = prefs,
+                                importStatus = importStatus,
+                                onPlayChannel = viewModel::playIptvChannel,
+                                onToggleFavorite = viewModel::toggleChannelFavorite,
+                                onSelectEngine = viewModel::selectEngine,
+                                onImportM3u = viewModel::importM3uPlaylist,
+                                onConfirmPark = { viewModel.setManualParkConfirmed(true) }
+                            )
+                            CockpitTab.RADIO -> RadioScreen(
+                                stations = viewModel.radioStations,
+                                playback = playback,
+                                bufferSeconds = prefs.bufferSeconds,
+                                onPlayStation = viewModel::playRadioStation,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onChangeBufferSeconds = viewModel::setBufferSeconds
+                            )
+                            CockpitTab.OBD -> ObdScreen(obd = obd)
+                            CockpitTab.CONNECTION -> ConnectionDiagnosticsScreen(driveState = driveState)
+                        }
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AutoVisionPhoneDashboard() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF080C12))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = "AUTOVISION X",
-            style = MaterialTheme.typography.headlineSmall,
-            color = Color(0xFF22D3EE),
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Opel Astra K (R 4.0 IntelliLink) • Android 15 HyperOS İstemcisi",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF94A3B8)
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ModuleSummaryCard(
-                title = "Medya & Radyo",
-                subtitle = "Media3 ExoPlayer + Android Auto",
-                modifier = Modifier.weight(1f)
-            )
-            ModuleSummaryCard(
-                title = "Canlı TV (IPTV)",
-                subtitle = "Yalnızca park modunda",
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        ModuleSummaryCard(
-            title = "OBD-II Salt Okunur",
-            subtitle = "ELM327 Bluetooth bağlantısı bekleniyor",
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun ModuleSummaryCard(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier
+private fun AutoVisionPhoneShell(
+    viewModel: MainViewModel,
+    driveState: VehicleDriveState,
+    channelCount: Int,
+    isDark: Boolean,
+    themeId: String,
+    obdConnected: Boolean,
+    onTogglePark: () -> Unit,
+    onToggleTheme: () -> Unit,
+    content: @Composable (CockpitTab, (CockpitTab) -> Unit) -> Unit
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111824))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(text = title, color = Color(0xFFF1F5F9), fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(text = subtitle, color = Color(0xFF94A3B8), style = MaterialTheme.typography.bodySmall)
+    var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Scaffold(
+        topBar = {
+            CockpitTopBar(
+                driveState = driveState,
+                isDark = isDark,
+                onToggleThemeMode = onToggleTheme,
+                onToggleParkConfirm = onTogglePark
+            )
+        },
+        bottomBar = {
+            if (!isLandscape) {
+                NavigationBar {
+                    CockpitTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(innerPadding)
+        ) {
+            if (isLandscape) {
+                NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                    CockpitTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    content(selectedTab) { selectedTab = it }
+                }
+            }
         }
     }
 }

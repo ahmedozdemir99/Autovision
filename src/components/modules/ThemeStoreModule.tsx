@@ -1,6 +1,7 @@
-import { Palette, ArrowUp, ArrowDown, Eye, EyeOff, Monitor } from 'lucide-react';
+import { useState } from 'react';
+import { Palette, ArrowUp, ArrowDown, Eye, EyeOff, Monitor, Plus } from 'lucide-react';
 import { AUTOMOTIVE_THEMES } from '../../data/themes';
-import { DashboardCardConfig, IconScale, ScreenInch, ThemeId } from '../../types/autovision';
+import { DashboardCardConfig, IconScale, ModuleId, ScreenInch, ThemeId } from '../../types/autovision';
 
 interface ThemeStoreModuleProps {
   activeThemeId: ThemeId;
@@ -10,11 +11,21 @@ interface ThemeStoreModuleProps {
   cards: DashboardCardConfig[];
   onMoveCard: (index: number, dir: -1 | 1) => void;
   onToggleCardVisibility: (index: number) => void;
+  onAddOrRestoreCard: (card: DashboardCardConfig) => void;
   iconScale: IconScale;
   onChangeIconScale: (scale: IconScale) => void;
   screenInch: ScreenInch | 'full';
   onChangeScreenInch: (inch: ScreenInch | 'full') => void;
 }
+
+const PINNABLE_MODULES: DashboardCardConfig[] = [
+  { id: 'music', title: 'Müzik', subtitle: 'Yerel ses arşivi', visible: true, accentColor: '#0EA5E9' },
+  { id: 'navigation', title: 'Navigasyon', subtitle: 'Maps & Waze', visible: true, accentColor: '#22D3EE' },
+  { id: 'assistant', title: 'Asistan', subtitle: 'Gemini Türkçe', visible: true, accentColor: '#6366F1' },
+  { id: 'files', title: 'Dosyalar', subtitle: 'Medya yöneticisi', visible: true, accentColor: '#64748B' },
+  { id: 'favorites', title: 'Favoriler', subtitle: 'Kayıtlı öğeler', visible: true, accentColor: '#F59E0B' },
+  { id: 'connection', title: 'Android Auto', subtitle: 'Bağlantı merkezi', visible: true, accentColor: '#14B8A6' },
+];
 
 export function ThemeStoreModule({
   activeThemeId,
@@ -24,11 +35,16 @@ export function ThemeStoreModule({
   cards,
   onMoveCard,
   onToggleCardVisibility,
+  onAddOrRestoreCard,
   iconScale,
   onChangeIconScale,
   screenInch,
   onChangeScreenInch,
 }: ThemeStoreModuleProps) {
+  const [selectedPinId, setSelectedPinId] = useState<ModuleId>('music');
+
+  const availableToPin = PINNABLE_MODULES.filter((pm) => !cards.some((c) => c.id === pm.id));
+
   return (
     <div className="space-y-4">
       <div
@@ -55,7 +71,6 @@ export function ThemeStoreModule({
         </button>
       </div>
 
-      {/* 9 Themes Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {AUTOMOTIVE_THEMES.map((theme) => {
           const active = activeThemeId === theme.id;
@@ -83,10 +98,7 @@ export function ThemeStoreModule({
                     className="w-4 h-4 rounded-full border border-white/20"
                     style={{ backgroundColor: isDark ? theme.darkSurface : theme.lightSurface }}
                   />
-                  <span
-                    className="w-4 h-4 rounded-full"
-                    style={{ backgroundColor: theme.accentHex }}
-                  />
+                  <span className="w-4 h-4 rounded-full" style={{ backgroundColor: theme.accentHex }} />
                 </div>
               </div>
               <p className="text-xs leading-relaxed" style={{ color: 'var(--av-muted)' }}>
@@ -97,15 +109,50 @@ export function ThemeStoreModule({
         })}
       </div>
 
-      {/* Card Layout & Display Scaling */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div
           className="lg:col-span-7 rounded-2xl border p-4 space-y-3"
           style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
         >
-          <div className="text-sm font-semibold" style={{ color: 'var(--av-text)' }}>
-            Ana Ekran Kart Sırası ve Görünürlüğü
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-semibold" style={{ color: 'var(--av-text)' }}>
+              Ana Ekran Kart Sırası ve Görünürlüğü
+            </div>
+            {availableToPin.length > 0 && (
+              <div className="flex items-center gap-2">
+                <select
+                  value={availableToPin.some((a) => a.id === selectedPinId) ? selectedPinId : availableToPin[0].id}
+                  onChange={(e) => setSelectedPinId(e.target.value as ModuleId)}
+                  className="px-2.5 py-1.5 rounded-lg border text-xs outline-none"
+                  style={{
+                    backgroundColor: 'var(--av-bg)',
+                    borderColor: 'var(--av-border)',
+                    color: 'var(--av-text)',
+                  }}
+                >
+                  {availableToPin.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target =
+                      availableToPin.find((a) => a.id === selectedPinId) || availableToPin[0];
+                    if (target) onAddOrRestoreCard(target);
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                  style={{ backgroundColor: 'var(--av-accent)', color: '#080C12' }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Kart Ekle</span>
+                </button>
+              </div>
+            )}
           </div>
+
           <div className="space-y-2">
             {cards.map((card, idx) => (
               <div
@@ -114,10 +161,7 @@ export function ThemeStoreModule({
                 style={{ backgroundColor: 'var(--av-bg)', borderColor: 'var(--av-border)' }}
               >
                 <div className="flex items-center gap-3">
-                  <span
-                    className="w-3 h-3 rounded-sm"
-                    style={{ backgroundColor: card.accentColor }}
-                  />
+                  <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: card.accentColor }} />
                   <div>
                     <div className="text-sm font-medium" style={{ color: 'var(--av-text)' }}>
                       {card.title}

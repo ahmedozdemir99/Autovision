@@ -1,9 +1,11 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import dns from 'dns/promises';
 import net from 'net';
+import http from 'http';
+import https from 'https';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 
@@ -11,6 +13,27 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = 3000;
+
+const SUPPORTED_GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+  'gemini-4-neon',
+  'gemini-4-argon',
+  'gemini-4-carbon',
+] as const;
+
+type SupportedGeminiModel = (typeof SUPPORTED_GEMINI_MODELS)[number];
+
+function resolveConfiguredGeminiModel(): { model: SupportedGeminiModel; validOverride: boolean } {
+  const raw = process.env.GEMINI_MODEL?.trim();
+  if (!raw) {
+    return { model: 'gemini-4-hydrogen', validOverride: true };
+  }
+  if ((SUPPORTED_GEMINI_MODELS as readonly string[]).includes(raw)) {
+    return { model: raw as SupportedGeminiModel, validOverride: true };
+  }
+  return { model: 'gemini-4-hydrogen', validOverride: false };
+}
 
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -27,6 +50,76 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// Per-IP sliding window rate limiter
+interface RateBucket {
+  timestamps: number[];
+}
+const rateBuckets = new Map<string, RateBucket>();
+
+function checkRateLimit(key: string, maxRequests: number, windowMs: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const bucket = rateBuckets.get(key) ?? { timestamps: [] };
+  bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
+  if (bucket.timestamps.length >= maxRequests) {
+    const oldest = bucket.timestamps[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateBuckets.set(key, bucket);
+    return { allowed: false, retryAfterSec };
+  }
+  bucket.timestamps.push(now);
+  rateBuckets.set(key, bucket);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function getClientKey(req: Request, scope: string): string {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  return `${scope}:${ip}`;
+}
+
+// YouTube API TTL Cache + Daily Quota Tracker
+interface YoutubeCacheEntry {
+  expiresAt: number;
+  items: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    channelTitle: string;
+    publishedAt: string;
+    thumbnail: string;
+  }>;
+}
+
+const YOUTUBE_CACHE_TTL_MS = 10 * 60 * 1000;
+const YOUTUBE_CACHE_MAX_ENTRIES = 100;
+const YOUTUBE_SEARCH_COST_UNITS = 100;
+const youtubeCache = new Map<string, YoutubeCacheEntry>();
+
+let quotaDateKey = new Date().toISOString().slice(0, 10);
+let youtubeQuotaUsedToday = 0;
+
+function getYoutubeQuotaLimit(): number {
+  const parsed = Number(process.env.YOUTUBE_DAILY_QUOTA_LIMIT || '10000');
+  return Number.isFinite(parsed) && parsed >= 100 ? Math.floor(parsed) : 10000;
+}
+
+function syncQuotaDay() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== quotaDateKey) {
+    quotaDateKey = today;
+    youtubeQuotaUsedToday = 0;
+  }
+}
+
+function setYoutubeCache(key: string, entry: YoutubeCacheEntry) {
+  if (youtubeCache.size >= YOUTUBE_CACHE_MAX_ENTRIES) {
+    const oldestKey = youtubeCache.keys().next().value;
+    if (oldestKey) youtubeCache.delete(oldestKey);
+  }
+  youtubeCache.set(key, entry);
+}
+
+// Hardened IP validation (blocks loopback, private, link-local, CGNAT, multicast, reserved)
 function isPrivateOrBlockedIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const parts = ip.split('.').map(Number);
@@ -35,17 +128,23 @@ function isPrivateOrBlockedIp(ip: string): boolean {
     if (a === 10) return true;
     if (a === 127) return true;
     if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
+    if (a === 169 && b === 254) return true; // Link-local
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
+    if (a === 192 && b === 0) return true; // IETF protocol assignments
+    if (a === 198 && (b === 18 || b === 19)) return true; // Benchmark testing
+    if (a >= 224) return true; // Multicast & reserved
     return false;
   }
   if (net.isIPv6(ip)) {
     const normalized = ip.toLowerCase();
     if (normalized === '::1' || normalized === '::') return true;
     if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-    if (normalized.startsWith('fe80')) return true;
+    if (normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) {
+      return true;
+    }
+    if (normalized.startsWith('ff')) return true; // Multicast
     if (normalized.startsWith('::ffff:')) {
       return isPrivateOrBlockedIp(normalized.slice(7));
     }
@@ -54,7 +153,13 @@ function isPrivateOrBlockedIp(ip: string): boolean {
   return true;
 }
 
-async function validateExternalHttpUrl(rawUrl: string): Promise<URL> {
+interface PinnedTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+async function resolveAndPinExternalUrl(rawUrl: string): Promise<PinnedTarget> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -64,47 +169,218 @@ async function validateExternalHttpUrl(rawUrl: string): Promise<URL> {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('UNSUPPORTED_PROTOCOL');
   }
+  if (parsed.username || parsed.password) {
+    throw new Error('INVALID_URL');
+  }
   const hostname = parsed.hostname.toLowerCase();
   if (
+    !hostname ||
     hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal')
   ) {
     throw new Error('BLOCKED_HOST');
   }
-  if (net.isIP(hostname)) {
+
+  const ipType = net.isIP(hostname);
+  if (ipType === 4 || ipType === 6) {
     if (isPrivateOrBlockedIp(hostname)) {
       throw new Error('BLOCKED_HOST');
     }
-    return parsed;
+    return { url: parsed, address: hostname, family: ipType };
   }
+
   const addresses = await dns.lookup(hostname, { all: true });
   if (!addresses.length || addresses.some((a) => isPrivateOrBlockedIp(a.address))) {
     throw new Error('BLOCKED_HOST');
   }
-  return parsed;
+  const chosen = addresses[0];
+  const family: 4 | 6 = chosen.family === 6 ? 6 : 4;
+  return { url: parsed, address: chosen.address, family };
+}
+
+interface SafeHttpResult {
+  status: number;
+  statusText: string;
+  headers: http.IncomingHttpHeaders;
+  bodyText: string;
+}
+
+const MAX_CONCURRENT_IPTV_REQUESTS = 8;
+let activeIptvRequests = 0;
+
+function performPinnedSingleRequest(
+  target: PinnedTarget,
+  options: {
+    method: 'GET' | 'HEAD';
+    headers: Record<string, string>;
+    timeoutMs: number;
+    maxBytes: number;
+  },
+): Promise<SafeHttpResult> {
+  return new Promise((resolve, reject) => {
+    const isHttps = target.url.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    let settled = false;
+
+    const finishError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const req = transport.request(
+      {
+        protocol: target.url.protocol,
+        hostname: target.url.hostname,
+        port: target.url.port ? Number(target.url.port) : isHttps ? 443 : 80,
+        path: `${target.url.pathname}${target.url.search}`,
+        method: options.method,
+        headers: options.headers,
+        timeout: options.timeoutMs,
+        // Pin DNS resolution to the pre-validated IP to prevent DNS rebinding
+        lookup: (_hostname, opts, cb) => {
+          if (opts && typeof opts === 'object' && opts.all) {
+            cb(null, [{ address: target.address, family: target.family }]);
+          } else {
+            cb(null, target.address, target.family);
+          }
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const statusText = res.statusMessage ?? '';
+        const contentLength = Number(res.headers['content-length'] || '0');
+        if (Number.isFinite(contentLength) && contentLength > options.maxBytes) {
+          res.destroy();
+          finishError(new Error('TOO_LARGE'));
+          return;
+        }
+
+        if (options.method === 'HEAD' || (status >= 300 && status < 400)) {
+          res.resume();
+          if (!settled) {
+            settled = true;
+            resolve({ status, statusText, headers: res.headers, bodyText: '' });
+          }
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+
+        res.on('data', (chunk: Buffer) => {
+          totalBytes += chunk.length;
+          if (totalBytes > options.maxBytes) {
+            res.destroy();
+            finishError(new Error('TOO_LARGE'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+
+        res.on('end', () => {
+          if (!settled) {
+            settled = true;
+            resolve({
+              status,
+              statusText,
+              headers: res.headers,
+              bodyText: Buffer.concat(chunks).toString('utf-8'),
+            });
+          }
+        });
+
+        res.on('error', (err) => finishError(err));
+      },
+    );
+
+    req.on('timeout', () => {
+      const timeoutErr = new Error('TIMEOUT');
+      timeoutErr.name = 'AbortError';
+      req.destroy(timeoutErr);
+      finishError(timeoutErr);
+    });
+
+    req.on('error', (err) => finishError(err));
+    req.end();
+  });
+}
+
+async function fetchExternalWithSafeRedirects(
+  rawUrl: string,
+  options: {
+    method: 'GET' | 'HEAD';
+    headers: Record<string, string>;
+    timeoutMs: number;
+    maxBytes: number;
+    maxRedirects?: number;
+  },
+): Promise<SafeHttpResult> {
+  const maxRedirects = options.maxRedirects ?? 3;
+  let currentUrl = rawUrl;
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const pinned = await resolveAndPinExternalUrl(currentUrl);
+    const result = await performPinnedSingleRequest(pinned, options);
+
+    if ([301, 302, 303, 307, 308].includes(result.status)) {
+      const locationHeader = result.headers.location;
+      const location = Array.isArray(locationHeader) ? locationHeader[0] : locationHeader;
+      if (!location) {
+        return result;
+      }
+      if (hop === maxRedirects) {
+        throw new Error('TOO_MANY_REDIRECTS');
+      }
+      currentUrl = new URL(location, pinned.url).toString();
+      continue;
+    }
+
+    return result;
+  }
+
+  throw new Error('TOO_MANY_REDIRECTS');
 }
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
+    syncQuotaDay();
     const geminiConfigured = Boolean(
       process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY',
     );
     const youtubeConfigured = Boolean(process.env.YOUTUBE_API_KEY?.trim());
+    const geminiModelInfo = resolveConfiguredGeminiModel();
+
     res.json({
       status: 'ok',
       geminiConfigured,
+      geminiModel: geminiModelInfo.model,
+      geminiModelValidOverride: geminiModelInfo.validOverride,
+      supportedGeminiModels: SUPPORTED_GEMINI_MODELS,
       youtubeConfigured,
+      youtubeQuotaUsed: youtubeQuotaUsedToday,
+      youtubeQuotaLimit: getYoutubeQuotaLimit(),
+      youtubeCacheEntries: youtubeCache.size,
       nodeVersion: process.version,
       uptimeSec: Math.round(process.uptime()),
       environment: process.env.NODE_ENV || 'development',
     });
   });
 
-  app.post('/api/assistant', async (req, res) => {
+  app.post('/api/assistant', async (req: Request, res: Response) => {
+    const limit = checkRateLimit(getClientKey(req, 'assistant'), 20, 60_000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        error: `Çok fazla asistan isteği gönderildi. Lütfen ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+        code: 'RATE_LIMITED',
+      });
+    }
+
     const command = typeof req.body?.command === 'string' ? req.body.command.trim() : '';
     const context = typeof req.body?.context === 'object' && req.body.context ? req.body.context : {};
 
@@ -122,6 +398,8 @@ async function startServer() {
         code: 'MISSING_API_KEY',
       });
     }
+
+    const { model } = resolveConfiguredGeminiModel();
 
     try {
       const systemInstruction = `Sen AutoVision X otomotiv multimedya sisteminin Türkçe sesli asistanısın.
@@ -150,7 +428,7 @@ Desteklenen action değerleri:
 Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model,
         contents: command,
         config: {
           systemInstruction,
@@ -183,6 +461,7 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
       const rawText = (response.text ?? '{}').trim();
       const parsed = JSON.parse(rawText);
       return res.json({
+        model,
         reply: typeof parsed.reply === 'string' ? parsed.reply : 'Komut işlendi.',
         action: typeof parsed.action === 'string' ? parsed.action : 'NONE',
         target: typeof parsed.target === 'string' ? parsed.target : undefined,
@@ -191,13 +470,24 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Bilinmeyen Gemini API hatası';
       return res.status(502).json({
-        error: `Gemini API isteği başarısız oldu: ${message}`,
+        error: `Gemini API isteği başarısız oldu (${model}): ${message}`,
         code: 'UPSTREAM_GEMINI_ERROR',
       });
     }
   });
 
-  app.get('/api/youtube/search', async (req, res) => {
+  app.get('/api/youtube/search', async (req: Request, res: Response) => {
+    const limit = checkRateLimit(getClientKey(req, 'youtube'), 20, 60_000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        configured: true,
+        error: `YouTube arama hız sınırı aşıldı. ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+      });
+    }
+
+    syncQuotaDay();
+    const quotaLimit = getYoutubeQuotaLimit();
+
     const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const searchType = req.query.type === 'channel' || req.query.type === 'playlist' ? req.query.type : 'video';
     if (!query || query.length > 120) {
@@ -210,6 +500,27 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
         configured: false,
         error:
           'Sunucuda resmî YOUTUBE_API_KEY tanımlı değil. Resmî YouTube Data API araması yerine doğrudan YouTube video/oynatma listesi bağlantısı veya ID ile izin verilen gömülü oynatıcıyı kullanabilirsiniz.',
+      });
+    }
+
+    const cacheKey = `${searchType}:${query.toLowerCase()}`;
+    const cachedEntry = youtubeCache.get(cacheKey);
+    if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+      return res.json({
+        configured: true,
+        cached: true,
+        quotaUsedToday: youtubeQuotaUsedToday,
+        quotaLimit,
+        items: cachedEntry.items,
+      });
+    }
+
+    if (youtubeQuotaUsedToday + YOUTUBE_SEARCH_COST_UNITS > quotaLimit) {
+      return res.status(429).json({
+        configured: true,
+        quotaUsedToday: youtubeQuotaUsedToday,
+        quotaLimit,
+        error: `Günlük YouTube Data API arama kotası sınırına (${youtubeQuotaUsedToday}/${quotaLimit} birim) ulaşıldı. Doğrudan YouTube URL yapıştırma modu kullanılabilir.`,
       });
     }
 
@@ -227,10 +538,14 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
       const upstream = await fetch(url.toString(), { signal: controller.signal });
       clearTimeout(timer);
 
+      youtubeQuotaUsedToday += YOUTUBE_SEARCH_COST_UNITS;
+
       if (!upstream.ok) {
         const errData = await upstream.json().catch(() => ({}));
         return res.status(upstream.status).json({
           configured: true,
+          quotaUsedToday: youtubeQuotaUsedToday,
+          quotaLimit,
           error: `YouTube Data API hatası (${upstream.status}): ${errData?.error?.message || upstream.statusText}`,
         });
       }
@@ -247,62 +562,79 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
           }))
         : [];
 
-      return res.json({ configured: true, items });
+      setYoutubeCache(cacheKey, {
+        expiresAt: Date.now() + YOUTUBE_CACHE_TTL_MS,
+        items,
+      });
+
+      return res.json({
+        configured: true,
+        cached: false,
+        quotaUsedToday: youtubeQuotaUsedToday,
+        quotaLimit,
+        items,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Ağ hatası';
       return res.status(502).json({
         configured: true,
+        quotaUsedToday: youtubeQuotaUsedToday,
+        quotaLimit,
         error: `YouTube API bağlantısı kurulamadı: ${message}`,
       });
     }
   });
 
-  app.post('/api/iptv/fetch-playlist', async (req, res) => {
+  app.post('/api/iptv/fetch-playlist', async (req: Request, res: Response) => {
+    const limit = checkRateLimit(getClientKey(req, 'iptv-playlist'), 15, 60_000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        code: 'RATE_LIMITED',
+        error: `Çok fazla liste yükleme isteği. ${limit.retryAfterSec} saniye sonra tekrar deneyin.`,
+      });
+    }
+
+    if (activeIptvRequests >= MAX_CONCURRENT_IPTV_REQUESTS) {
+      return res.status(429).json({
+        code: 'BUSY',
+        error: 'Sunucu şu anda diğer yayın isteklerini işliyor; lütfen birazdan tekrar deneyin.',
+      });
+    }
+
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+    activeIptvRequests += 1;
     try {
-      const targetUrl = await validateExternalHttpUrl(rawUrl);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
-      const response = await fetch(targetUrl.toString(), {
-        signal: controller.signal,
+      const result = await fetchExternalWithSafeRedirects(rawUrl, {
+        method: 'GET',
         headers: {
           'User-Agent': 'AutoVisionX-IPTV-Client/1.0',
           Accept: '*/*',
         },
+        timeoutMs: 10_000,
+        maxBytes: 4 * 1024 * 1024,
+        maxRedirects: 3,
       });
-      clearTimeout(timer);
 
-      if (!response.ok) {
-        return res.status(response.status).json({
-          code: response.status >= 500 ? 'SERVER_ERROR' : 'ACCESS_ERROR',
-          status: response.status,
+      if (result.status < 200 || result.status >= 300) {
+        return res.status(result.status || 502).json({
+          code: result.status >= 500 ? 'SERVER_ERROR' : 'ACCESS_ERROR',
+          status: result.status,
           error:
-            response.status === 401 || response.status === 403
-              ? `Erişim reddedildi (HTTP ${response.status}). Bu liste veya yayın yetki gerektiriyor.`
-              : `Liste indirilemedi (HTTP ${response.status} ${response.statusText}).`,
+            result.status === 401 || result.status === 403
+              ? `Erişim reddedildi (HTTP ${result.status}). Bu liste veya yayın yetki gerektiriyor.`
+              : `Liste indirilemedi (HTTP ${result.status} ${result.statusText}).`,
         });
       }
 
-      const contentLength = Number(response.headers.get('content-length') || '0');
-      if (contentLength > 8 * 1024 * 1024) {
-        return res.status(413).json({
-          code: 'TOO_LARGE',
-          error: 'Liste dosyası 8 MB sınırını aşıyor.',
-        });
-      }
-
-      const text = await response.text();
-      if (text.length > 8 * 1024 * 1024) {
-        return res.status(413).json({
-          code: 'TOO_LARGE',
-          error: 'Liste içeriği 8 MB sınırını aşıyor.',
-        });
-      }
+      const contentTypeHeader = result.headers['content-type'];
+      const contentType = Array.isArray(contentTypeHeader)
+        ? contentTypeHeader[0]
+        : contentTypeHeader || 'text/plain';
 
       return res.json({
         ok: true,
-        contentType: response.headers.get('content-type') || 'text/plain',
-        text,
+        contentType,
+        text: result.bodyText,
       });
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -312,59 +644,99 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
         if (err.message === 'BLOCKED_HOST') {
           return res.status(403).json({ code: 'BLOCKED_HOST', error: 'Yerel ağ veya özel IP adreslerine sunucu üzerinden erişilemez.' });
         }
-        if (err.name === 'AbortError') {
+        if (err.message === 'TOO_LARGE') {
+          return res.status(413).json({ code: 'TOO_LARGE', error: 'Liste dosyası 4 MB sınırını aşıyor.' });
+        }
+        if (err.message === 'TOO_MANY_REDIRECTS') {
+          return res.status(400).json({ code: 'TOO_MANY_REDIRECTS', error: 'Yönlendirme sayısı güvenlik sınırını (3) aştı.' });
+        }
+        if (err.name === 'AbortError' || err.message === 'TIMEOUT') {
           return res.status(504).json({ code: 'TIMEOUT', error: 'Bağlantı zaman aşımına uğradı (10 sn).' });
         }
         return res.status(502).json({ code: 'NETWORK_ERROR', error: `Sunucuya ulaşılamadı: ${err.message}` });
       }
       return res.status(500).json({ code: 'UNKNOWN', error: 'Bilinmeyen liste yükleme hatası.' });
+    } finally {
+      activeIptvRequests = Math.max(0, activeIptvRequests - 1);
     }
   });
 
-  app.post('/api/iptv/probe', async (req, res) => {
+  app.post('/api/iptv/probe', async (req: Request, res: Response) => {
+    const limit = checkRateLimit(getClientKey(req, 'iptv-probe'), 30, 60_000);
+    if (!limit.allowed) {
+      return res.status(429).json({
+        reachable: false,
+        code: 'RATE_LIMITED',
+        explanation: `Yayın kontrol hız sınırı aşıldı (${limit.retryAfterSec} sn bekleyin).`,
+      });
+    }
+
+    if (activeIptvRequests >= MAX_CONCURRENT_IPTV_REQUESTS) {
+      return res.status(429).json({
+        reachable: false,
+        code: 'BUSY',
+        explanation: 'Eşzamanlı yayın kontrol sınırı dolu.',
+      });
+    }
+
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
     const startedAt = Date.now();
+    activeIptvRequests += 1;
     try {
-      const targetUrl = await validateExternalHttpUrl(rawUrl);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      let response = await fetch(targetUrl.toString(), {
+      let result = await fetchExternalWithSafeRedirects(rawUrl, {
         method: 'HEAD',
-        signal: controller.signal,
         headers: { 'User-Agent': 'AutoVisionX-Probe/1.0' },
-      }).catch(() => null);
+        timeoutMs: 7000,
+        maxBytes: 16 * 1024,
+        maxRedirects: 3,
+      }).catch((err: unknown) => {
+        if (
+          err instanceof Error &&
+          (err.message === 'INVALID_URL' ||
+            err.message === 'UNSUPPORTED_PROTOCOL' ||
+            err.message === 'BLOCKED_HOST' ||
+            err.message === 'TOO_MANY_REDIRECTS')
+        ) {
+          throw err;
+        }
+        return null;
+      });
 
-      if (!response || response.status === 405 || response.status === 501) {
-        response = await fetch(targetUrl.toString(), {
+      if (!result || result.status === 405 || result.status === 501) {
+        result = await fetchExternalWithSafeRedirects(rawUrl, {
           method: 'GET',
-          signal: controller.signal,
           headers: {
             'User-Agent': 'AutoVisionX-Probe/1.0',
             Range: 'bytes=0-1023',
           },
+          timeoutMs: 7000,
+          maxBytes: 16 * 1024,
+          maxRedirects: 3,
         });
       }
-      clearTimeout(timer);
 
       const latencyMs = Date.now() - startedAt;
-      const contentType = response.headers.get('content-type') || 'bilinmiyor';
+      const contentTypeHeader = result.headers['content-type'];
+      const contentType = Array.isArray(contentTypeHeader)
+        ? contentTypeHeader[0]
+        : contentTypeHeader || 'bilinmiyor';
 
-      if (!response.ok) {
+      if (result.status < 200 || result.status >= 300) {
         let code = 'HTTP_ERROR';
-        let explanation = `Yayın sunucusu HTTP ${response.status} hatası döndürdü.`;
-        if (response.status === 401 || response.status === 403) {
+        let explanation = `Yayın sunucusu HTTP ${result.status} hatası döndürdü.`;
+        if (result.status === 401 || result.status === 403) {
           code = 'ACCESS_DENIED';
-          explanation = `Erişim hatası (HTTP ${response.status}): Yetkisiz erişim, coğrafi kısıtlama veya geçersiz oturum anahtarı.`;
-        } else if (response.status === 404 || response.status === 410) {
+          explanation = `Erişim hatası (HTTP ${result.status}): Yetkisiz erişim, coğrafi kısıtlama veya geçersiz oturum anahtarı.`;
+        } else if (result.status === 404 || result.status === 410) {
           code = 'STREAM_NOT_FOUND';
-          explanation = `Yayın bulunamadı (HTTP ${response.status}): Kanal akış adresi kaldırılmış veya değişmiş olabilir.`;
-        } else if (response.status >= 500) {
+          explanation = `Yayın bulunamadı (HTTP ${result.status}): Kanal akış adresi kaldırılmış veya değişmiş olabilir.`;
+        } else if (result.status >= 500) {
           code = 'SERVER_ERROR';
-          explanation = `Yayın sunucusu hatası (HTTP ${response.status}): Kaynak sunucu şu anda yanıt veremiyor.`;
+          explanation = `Yayın sunucusu hatası (HTTP ${result.status}): Kaynak sunucu şu anda yanıt veremiyor.`;
         }
         return res.json({
           reachable: false,
-          status: response.status,
+          status: result.status,
           latencyMs,
           contentType,
           code,
@@ -374,7 +746,7 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
 
       return res.json({
         reachable: true,
-        status: response.status,
+        status: result.status,
         latencyMs,
         contentType,
         code: 'OK',
@@ -383,7 +755,7 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
     } catch (err: unknown) {
       const latencyMs = Date.now() - startedAt;
       if (err instanceof Error) {
-        if (err.name === 'AbortError') {
+        if (err.name === 'AbortError' || err.message === 'TIMEOUT') {
           return res.json({
             reachable: false,
             status: 504,
@@ -392,11 +764,25 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
             explanation: 'Bağlantı zaman aşımı (7 sn): Yayın sunucusu yanıt vermedi.',
           });
         }
-        if (err.message === 'INVALID_URL' || err.message === 'UNSUPPORTED_PROTOCOL' || err.message === 'BLOCKED_HOST') {
+        if (
+          err.message === 'INVALID_URL' ||
+          err.message === 'UNSUPPORTED_PROTOCOL' ||
+          err.message === 'BLOCKED_HOST' ||
+          err.message === 'TOO_MANY_REDIRECTS'
+        ) {
           return res.status(400).json({
             reachable: false,
             code: err.message,
-            explanation: 'Geçersiz veya güvenlik nedeniyle engellenen yayın adresi.',
+            explanation: 'Geçersiz, yönlendirme sınırını aşan veya güvenlik nedeniyle engellenen yayın adresi.',
+          });
+        }
+        if (err.message === 'TOO_LARGE') {
+          return res.json({
+            reachable: true,
+            status: 200,
+            latencyMs,
+            code: 'STREAM_ACTIVE_LARGE',
+            explanation: `Yayın akışı veri gönderiyor (${latencyMs} ms, prob veri sınırı aşıldı).`,
           });
         }
         return res.json({
@@ -414,6 +800,8 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
         code: 'UNKNOWN',
         explanation: 'Bilinmeyen bağlantı hatası.',
       });
+    } finally {
+      activeIptvRequests = Math.max(0, activeIptvRequests - 1);
     }
   });
 
