@@ -65,100 +65,27 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const visibleCards = cards.filter((c) => c.visible);
   const progressPct =
-    durationSec > 0 ? Math.min(100, Math.round((currentTimeSec / durationSec) * 100)) : isPlaying ? 38 : 0;
+    durationSec > 0 ? Math.min(100, Math.round((currentTimeSec / durationSec) * 100)) : 0;
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div
-          className="lg:col-span-8 rounded-2xl border relative overflow-hidden min-h-[220px] flex flex-col justify-between p-5"
-          style={{
-            backgroundColor: 'var(--av-surface)',
-            borderColor: 'var(--av-border)',
-          }}
-        >
-          <svg
-            viewBox="0 0 640 240"
-            className="absolute inset-0 w-full h-full opacity-80 pointer-events-none"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <g stroke="currentColor" className="text-slate-600/25" strokeWidth="7" strokeLinecap="round">
-              <line x1="20" y1="35" x2="620" y2="195" />
-              <line x1="25" y1="155" x2="610" y2="215" />
-              <line x1="120" y1="225" x2="290" y2="10" />
-              <line x1="310" y1="225" x2="465" y2="15" />
-              <line x1="5" y1="95" x2="210" y2="15" />
-            </g>
-            <polyline
-              points="75,205 240,115 385,140 560,30"
-              fill="none"
-              stroke="var(--av-accent)"
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="240" cy="115" r="14" fill="var(--av-accent)" fillOpacity="0.25" />
-            <circle cx="240" cy="115" r="8" fill="#FFFFFF" stroke="var(--av-accent)" strokeWidth="3" />
-          </svg>
-
-          <div className="relative z-10 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => onSelectModule('navigation')}
-              className="px-4 py-2 rounded-xl text-xs font-medium border cursor-pointer"
-              style={{
-                backgroundColor: 'var(--av-bg)',
-                borderColor: 'var(--av-border)',
-                color: 'var(--av-text)',
-              }}
-            >
-              Navigasyon
-            </button>
-
-            <button
-              type="button"
-              onClick={onRequestGeo}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--av-surface-2)',
-                borderColor: 'var(--av-border)',
-                color: 'var(--av-text)',
-              }}
-            >
-              <MapPin className="w-3.5 h-3.5" style={{ color: 'var(--av-accent)' }} />
-              <span>{geoPosition ? 'Konum Güncel' : 'Konumu Al'}</span>
-            </button>
-          </div>
-
-          <div className="relative z-10 flex items-end justify-between gap-4 pt-16">
-            <div>
-              {geoPosition ? (
-                <div className="font-mono-tabular text-xs" style={{ color: 'var(--av-text)' }}>
-                  {geoPosition.lat.toFixed(5)}, {geoPosition.lng.toFixed(5)}
-                </div>
-              ) : (
-                <div className="text-xs" style={{ color: 'var(--av-muted)' }}>
-                  Sahte rota üretilmez · Google Maps / Waze veya cihaz konumu için Navigasyon&apos;u açın
-                </div>
-              )}
+        <section className="lg:col-span-8 rounded-2xl border p-4 flex flex-col justify-center gap-4" style={{backgroundColor:'var(--av-surface)',borderColor:'var(--av-border)'}}>
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={{backgroundColor:'var(--av-accent-soft)',color:'var(--av-accent)'}}><Navigation className="w-6 h-6" /></div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold" style={{color:'var(--av-text)'}}>Navigasyon</h2>
+              <p className="text-xs mt-1" style={{color:'var(--av-muted)'}}>{geoPosition ? 'Konum alındı' : 'Google Maps · Waze'}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => onSelectModule('navigation')}
-              className="px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
-              style={{
-                backgroundColor: 'var(--av-accent)',
-                color: '#080C12',
-              }}
-            >
-              Haritaya Git
-            </button>
           </div>
-        </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={()=>onSelectModule('navigation')} className="flex-1 min-h-11 rounded-xl px-3 text-sm font-semibold" style={{backgroundColor:'var(--av-accent)',color:'#080C12'}}>Haritayı aç</button>
+            <button type="button" onClick={onRequestGeo} className="min-h-11 rounded-xl border px-3 flex items-center justify-center gap-2 text-xs" style={{borderColor:'var(--av-border)',color:'var(--av-text)'}}><MapPin className="w-4 h-4" />{geoPosition?'Konumu yenile':'Konumu al'}</button>
+          </div>
+        </section>
 
         <div
-          className="lg:col-span-4 rounded-2xl border p-5 flex flex-col justify-between min-h-[220px]"
+          className="lg:col-span-4 rounded-2xl border p-5 flex flex-col justify-between min-h-[170px]"
           style={{
             backgroundColor: 'var(--av-surface)',
             borderColor: 'var(--av-border)',
@@ -247,7 +174,7 @@ export function HomeDashboard({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {visibleCards.map((card) => {
           const Icon = CARD_ICON_MAP[card.id] || Play;
           const isParkRestricted =
@@ -258,7 +185,7 @@ export function HomeDashboard({
               key={card.id}
               type="button"
               onClick={() => onSelectModule(card.id)}
-              className="rounded-2xl border p-5 text-left flex flex-col justify-between gap-4 transition-colors cursor-pointer min-h-[124px]"
+              className="rounded-2xl border p-3 sm:p-5 text-left flex flex-col justify-between gap-3 transition-colors cursor-pointer min-h-[124px]"
               style={{
                 backgroundColor: 'var(--av-surface)',
                 borderColor: 'var(--av-border)',
