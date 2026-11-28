@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keep class com.autovisionx.app.core.model.** { *; }
+-keep class androidx.car.app.** { *; }
+-dontwarn org.videolan.libvlc.**

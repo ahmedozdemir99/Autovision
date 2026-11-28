@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoVision X</string>
+    <string name="media_root_title">AutoVision X Medya</string>
+    <string name="car_app_title">AutoVision X Araç Merkezi</string>
+</resources>

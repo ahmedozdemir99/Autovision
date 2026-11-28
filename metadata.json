@@ -1,0 +1,6 @@
+{
+  "name": "AutoVision X",
+  "description": "Opel Astra K R 4.0 IntelliLink ve Android 15 HyperOS için modüler otomotiv multimedya sistemi prototipi ve native Android proje mimarisi.",
+  "requestFramePermissions": ["microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

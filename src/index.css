@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --av-bg: #f1f5f9;
+  --av-surface: #ffffff;
+  --av-surface-2: #e2e8f0;
+  --av-border: rgba(15, 23, 42, 0.1);
+  --av-text: #0f172a;
+  --av-muted: #475569;
+  --av-accent: #0284c7;
+  --av-accent-soft: rgba(2, 132, 199, 0.12);
+}
+
+.dark {
+  --av-bg: #080c12;
+  --av-surface: #111824;
+  --av-surface-2: #17202e;
+  --av-border: rgba(148, 163, 184, 0.12);
+  --av-text: #f1f5f9;
+  --av-muted: #94a3b8;
+  --av-accent: #22d3ee;
+  --av-accent-soft: rgba(34, 211, 238, 0.14);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--av-bg);
+    color: var(--av-text);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Automotive thin custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
