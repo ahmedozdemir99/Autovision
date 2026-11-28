@@ -12,9 +12,10 @@ import { GoogleGenAI, Type } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 
 const SUPPORTED_GEMINI_MODELS = [
+  'gemini-2.5-flash',
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
   'gemini-4-neon',
@@ -27,12 +28,12 @@ type SupportedGeminiModel = (typeof SUPPORTED_GEMINI_MODELS)[number];
 function resolveConfiguredGeminiModel(): { model: SupportedGeminiModel; validOverride: boolean } {
   const raw = process.env.GEMINI_MODEL?.trim();
   if (!raw) {
-    return { model: 'gemini-4-hydrogen', validOverride: true };
+    return { model: 'gemini-2.5-flash', validOverride: true };
   }
   if ((SUPPORTED_GEMINI_MODELS as readonly string[]).includes(raw)) {
     return { model: raw as SupportedGeminiModel, validOverride: true };
   }
-  return { model: 'gemini-4-hydrogen', validOverride: false };
+  return { model: 'gemini-2.5-flash', validOverride: false };
 }
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -104,7 +105,7 @@ function getYoutubeQuotaLimit(): number {
 }
 
 function syncQuotaDay() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (today !== quotaDateKey) {
     quotaDateKey = today;
     youtubeQuotaUsedToday = 0;
@@ -346,6 +347,8 @@ async function fetchExternalWithSafeRedirects(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -535,10 +538,8 @@ Mevcut sistem bağlamı: ${JSON.stringify(context)}`;
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      const upstream = await fetch(url.toString(), { signal: controller.signal });
-      clearTimeout(timer);
-
       youtubeQuotaUsedToday += YOUTUBE_SEARCH_COST_UNITS;
+      const upstream = await fetch(url.toString(), { signal: controller.signal }).finally(() => clearTimeout(timer));
 
       if (!upstream.ok) {
         const errData = await upstream.json().catch(() => ({}));
