@@ -89,7 +89,12 @@ export function AssistantModule({
           },
         }),
       });
-      const data = await res.json();
+      const raw = await res.text();
+      let data;
+      try { data = JSON.parse(raw); } catch {
+        setErrorMsg('Sunucu geçerli yanıt vermedi (HTTP ' + res.status + '). Lütfen tekrar deneyin.');
+        return;
+      }
       if (!res.ok) {
         const errText = data.error || 'Gemini API yanıt vermedi.';
         setErrorMsg(errText);
