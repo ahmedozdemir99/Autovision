@@ -102,6 +102,8 @@ dependencies {
     // Alternatif LibVLC motoru (ARM64 uyumlu)
     implementation(libs.libvlc.all)
 
+    // Real XML pull parser for JVM tests; Android framework stubs cannot parse XML.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
