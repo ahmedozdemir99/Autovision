@@ -149,7 +149,7 @@ export function AssistantModule({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 w-full">
       <div
         className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
         style={{ backgroundColor: 'var(--av-surface)', borderColor: 'var(--av-border)' }}
@@ -164,7 +164,7 @@ export function AssistantModule({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--av-text)' }}>
             <input
               type="checkbox"
@@ -220,7 +220,7 @@ export function AssistantModule({
               color: 'var(--av-text)',
             }}
           >
-            <div className="leading-relaxed">{m.text}</div>
+            <div className="leading-relaxed break-words">{m.text}</div>
             {m.safetyNote && (
               <div className="mt-2 text-xs text-amber-400">{m.safetyNote}</div>
             )}
@@ -246,12 +246,12 @@ export function AssistantModule({
           e.preventDefault();
           sendCommand(input);
         }}
-        className="flex items-center gap-2.5"
+        className="grid grid-cols-2 gap-2 min-w-0 w-full sm:flex sm:flex-wrap sm:items-center"
       >
         <button
           type="button"
           onClick={startVoiceInput}
-          className="h-12 px-4 rounded-xl border flex items-center gap-2 text-xs font-semibold cursor-pointer shrink-0"
+          className="order-2 sm:order-1 h-12 px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-semibold cursor-pointer shrink-0"
           style={{
             backgroundColor: listening ? 'var(--av-accent)' : 'var(--av-surface)',
             borderColor: 'var(--av-border)',
@@ -266,8 +266,8 @@ export function AssistantModule({
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Türkçe komut yazın (ör. Favori radyomu aç)..."
-          className="flex-1 h-12 px-4 rounded-xl border text-sm outline-none"
+          placeholder="Türkçe komut yazın…" aria-label="Türkçe komut" maxLength={500}
+          className="order-1 col-span-2 sm:order-2 sm:flex-1 min-w-0 w-full h-12 px-3 rounded-xl border text-sm outline-none"
           style={{
             backgroundColor: 'var(--av-surface)',
             borderColor: 'var(--av-border)',
@@ -278,7 +278,7 @@ export function AssistantModule({
         <button
           type="submit"
           disabled={loading || !input.trim()}
-          className="h-12 px-5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+          className="order-3 h-12 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
           style={{ backgroundColor: 'var(--av-accent)', color: '#080C12' }}
         >
           <Send className="w-4 h-4" />
