@@ -272,6 +272,7 @@ private fun AutoVisionPhoneShell(
         },
         bottomBar = {
             if (!isLandscape) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     if (selectedTab == CockpitTab.HOME && !showWebFeatures) {
                         val context = LocalContext.current
                         Column(
@@ -333,6 +334,7 @@ private fun AutoVisionPhoneShell(
                             label = { Text(tab.label) }
                         )
                     }
+                }
                 }
             }
         }
