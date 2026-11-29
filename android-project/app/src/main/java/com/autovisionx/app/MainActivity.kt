@@ -64,6 +64,9 @@ import com.autovisionx.app.ui.screens.CockpitTab
 import com.autovisionx.app.ui.screens.CockpitTopBar
 import com.autovisionx.app.ui.screens.ConnectionDiagnosticsScreen
 import com.autovisionx.app.ui.screens.HomeCockpitScreen
+import com.autovisionx.app.ui.screens.OtoRobot
+import com.autovisionx.app.ui.screens.OtoCommandEditor
+import com.autovisionx.app.ui.screens.OtoCommands
 import com.autovisionx.app.ui.screens.IptvScreen
 import com.autovisionx.app.ui.screens.ObdScreen
 import com.autovisionx.app.ui.screens.RadioScreen
@@ -179,11 +182,12 @@ private fun AutoVisionPhoneShell(
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
+    var showOtoCommands by rememberSaveable { mutableStateOf(false) }
     var quickSection by rememberSaveable { mutableStateOf("navigation") }
     var navigationDestination by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val context = LocalContext.current
-    var voiceFeedback by rememberSaveable { mutableStateOf("Auto, komutunu söyle") }
+    var voiceFeedback by rememberSaveable { mutableStateOf("Oto, komutunu söyle") }
     var speechReady by remember { mutableStateOf(false) }
     val tts = remember {
         TextToSpeech(context.applicationContext) { status ->
@@ -207,11 +211,31 @@ private fun AutoVisionPhoneShell(
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
         hasVoiceResult = true
-        val command = spoken.removePrefix("Auto").removePrefix("auto").trim().trimStart(',', '!')
+        val command = spoken.replaceFirst(Regex("(?i)^(oto|auto)[ ,!]*"), "").trim()
         when {
             spoken.isBlank() -> voiceFeedback = "Ses algılanamadı."
-            !spoken.startsWith("auto", ignoreCase = true) -> voiceFeedback = "Önce Auto de."
+            !spoken.startsWith("oto", ignoreCase = true) && !spoken.startsWith("auto", ignoreCase = true) -> voiceFeedback = "Önce Oto de."
             command.isBlank() -> voiceFeedback = "Dinliyorum."
+            OtoCommands.match(context, command) != null -> {
+                val custom = OtoCommands.match(context, command)!!
+                when (custom.action) {
+                    "RADIO" -> selectedTab = CockpitTab.RADIO
+                    "TV" -> selectedTab = CockpitTab.TV
+                    "TRT" -> { selectedTab = CockpitTab.TV; viewModel.playChannelByVoice("TRT Haber") }
+                    "MAPS" -> launchNavigation(context)
+                    "WAZE" -> launchNavigation(context, waze = true)
+                    "PAUSE" -> viewModel.togglePlayPause()
+                    "GEMINI" -> {
+                        if (driveState == VehicleDriveState.PARKED) {
+                            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app"))) }
+                            catch (_: Exception) { voiceFeedback = "Gemini açılamadı." }
+                        } else voiceFeedback = "Gemini yalnızca park halinde açılabilir."
+                    }
+                }
+                if (custom.action != "GEMINI" || driveState == VehicleDriveState.PARKED) {
+                    voiceFeedback = custom.reply.ifBlank { "Komut uygulandı." }
+                }
+            }
             command.contains("trt haber", ignoreCase = true) -> {
                 selectedTab = CockpitTab.TV
                 viewModel.playChannelByVoice("TRT Haber")
@@ -286,7 +310,7 @@ private fun AutoVisionPhoneShell(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Button(onClick = { showQuickActions = !showQuickActions }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF51417D), contentColor = Color.White)) {
-                                Text(if (showQuickActions) "Auto araçlarını gizle" else "Auto Asistan • Araçları aç")
+                                Text(if (showQuickActions) "Oto araçlarını gizle" else "Oto • Araçları aç")
                             }
                             if (showQuickActions) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -320,7 +344,7 @@ private fun AutoVisionPhoneShell(
                                     }, modifier = Modifier.fillMaxWidth()) { Text("TR TV listesini yenile") }
                                 }
                                 if (quickSection == "help") {
-                                    Text("Auto, navigasyon aç • Auto, radyo TRT FM • Auto, TRT Haber aç • Auto, duraklat", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                    Text("Oto, navigasyon aç • Oto, radyo TRT FM • Oto, TRT Haber aç • Oto, duraklat", color = Color.White, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Button(
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B)),
@@ -328,13 +352,13 @@ private fun AutoVisionPhoneShell(
                                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
                                         }
                                         try { voiceLauncher.launch(intent) }
                                         catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
                                     },
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("Auto — Konuş") }
+                                ) { Text("Oto — Konuş") }
                                 Text(voiceFeedback, style = MaterialTheme.typography.bodySmall, color = Color.White)
                             }
                         }
@@ -343,7 +367,7 @@ private fun AutoVisionPhoneShell(
                     CockpitTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = { selectedTab = tab; showOtoCommands = false },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) }
                         )
@@ -364,7 +388,7 @@ private fun AutoVisionPhoneShell(
                     CockpitTab.entries.forEach { tab ->
                         NavigationRailItem(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = { selectedTab = tab; showOtoCommands = false },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) }
                         )
@@ -421,6 +445,32 @@ private fun AutoVisionPhoneShell(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
+                    } else if (showOtoCommands) {
+                        OtoCommandEditor(onClose = { showOtoCommands = false })
+                    } else if (selectedTab == CockpitTab.HOME) {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item {
+                                OtoRobot(
+                                    speaking = hasVoiceResult && voiceFeedback.isNotBlank(),
+                                    onSpeak = {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
+                                        }
+                                        try { voiceLauncher.launch(intent) }
+                                        catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
+                                    },
+                                    onCommands = { showOtoCommands = true }
+                                )
+                            }
+                            item { Text(voiceFeedback, style = MaterialTheme.typography.bodySmall) }
+                            item { content(selectedTab) { selectedTab = it } }
+                        }
                     } else {
                         content(selectedTab) { selectedTab = it }
                     }
