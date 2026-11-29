@@ -66,10 +66,9 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
             return when (parentId) {
                 "root" -> {
                     val radioFolder = browsableFolder("radio_root", "İnternet Radyosu")
-                    val localMusicFolder = browsableFolder("local_music_root", "Yerel Müzikler")
                     Futures.immediateFuture(
                         LibraryResult.ofItemList(
-                            ImmutableList.of(radioFolder, localMusicFolder),
+                            ImmutableList.of(radioFolder),
                             params
                         )
                     )
