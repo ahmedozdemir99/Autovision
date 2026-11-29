@@ -1,5 +1,7 @@
 package com.autovisionx.app.ui.viewmodel
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.autovisionx.app.car.VehicleParkStateMonitor
@@ -37,7 +39,8 @@ class MainViewModel @Inject constructor(
     private val channelDao: ChannelDao,
     private val preferencesRepository: UserPreferencesRepository,
     val playbackEngine: PlaybackEngine,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
@@ -134,6 +137,11 @@ class MainViewModel @Inject constructor(
                 }
                 channelDao.upsertAll(starterEntities)
             }
+            // Add the public Turkish channel directory once, without replacing existing favorites.
+            val flags = appContext.getSharedPreferences("autovision_tv_catalog", Context.MODE_PRIVATE)
+            if (!flags.getBoolean("tr_public_v1", false)) {
+                importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u", autoCatalog = true)
+            }
         }
     }
 
@@ -226,7 +234,7 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun importM3uPlaylist(rawUrl: String) {
+    fun importM3uPlaylist(rawUrl: String, autoCatalog: Boolean = false) {
         val trimmed = rawUrl.trim()
         if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
             _importStatus.value = "Yalnızca geçerli http:// veya https:// M3U adresleri desteklenir."
@@ -265,7 +273,8 @@ class MainViewModel @Inject constructor(
                             return@withContext "Listede geçerli kanal bulunamadı."
                         }
                         val playlistId = UUID.nameUUIDFromBytes(trimmed.toByteArray()).toString()
-                        val entities = parsed.map { ch ->
+                        val existing = channelDao.observeAllChannels().first().map { it.id }.toSet()
+                        val entities = parsed.filter { it.id !in existing }.map { ch ->
                             ChannelEntity(
                                 id = ch.id,
                                 playlistId = playlistId,
@@ -277,8 +286,10 @@ class MainViewModel @Inject constructor(
                                 epgId = ch.epgId
                             )
                         }
-                        channelDao.upsertAll(entities)
-                        "${entities.size} kanal başarıyla içe aktarıldı."
+                        if (entities.isNotEmpty()) channelDao.upsertAll(entities)
+                        if (autoCatalog) appContext.getSharedPreferences("autovision_tv_catalog", Context.MODE_PRIVATE)
+                            .edit().putBoolean("tr_public_v1", true).apply()
+                        "${entities.size} yeni kanal başarıyla içe aktarıldı."
                     }
                 } catch (e: Exception) {
                     "İçe aktarma hatası: ${e.localizedMessage ?: "Ağ hatası"}"
