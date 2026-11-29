@@ -13,6 +13,11 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebView
+import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -263,6 +268,23 @@ private fun AutoVisionPhoneShell(
                                 WebView(context).apply {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onPermissionRequest(request: PermissionRequest) {
+                                            val isTrustedOrigin = request.origin.scheme == "https" &&
+                                                request.origin.host == "autovision-5r0.pages.dev"
+                                            val microphoneRequested = request.resources.contains(
+                                                PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                                            )
+                                            val microphoneGranted = ContextCompat.checkSelfPermission(
+                                                context, Manifest.permission.RECORD_AUDIO
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (isTrustedOrigin && microphoneRequested && microphoneGranted) {
+                                                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                                            } else {
+                                                request.deny()
+                                            }
+                                        }
+                                    }
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(
                                             view: WebView,
