@@ -783,6 +783,28 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Opel'e İlk USB Bağlantısı", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "1. Aracı güvenli şekilde park edin ve telefonu kilitten çıkarın.\\n" +
+                        "2. Veri aktarabilen USB-A / USB-C kablosunu IntelliLink USB girişine takın.\\n" +
+                        "3. Telefonda Android Auto ve USB izinlerini onaylayın.\\n" +
+                        "4. IntelliLink ekranında Projection / Android Auto seçeneğini açın.\\n" +
+                        "5. Android Auto uygulama menüsünde AutoVision X'in radyo/medya girişini kontrol edin.\\n" +
+                        "6. Görünmüyorsa telefonun Android Auto ayarlarında uygulama başlatıcısını ve bağlantı geçmişini kontrol edin.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Not: Android Auto, telefondaki özel gösterge panelini birebir yansıtmaz. " +
+                        "YouTube ve canlı TV, araç ekranında sunulmaz.",
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Gerçek Android Auto & Web Prototipi Ayrımı", fontWeight = FontWeight.SemiBold)
                     Text(
