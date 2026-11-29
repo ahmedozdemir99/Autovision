@@ -25,7 +25,7 @@ import org.json.JSONObject
 data class OtoCommand(val phrase: String, val action: String, val reply: String, val enabled: Boolean = true)
 
 object OtoCommands {
-    val actions = listOf("RADIO" to "Radyo", "TV" to "Canlı TV", "TRT" to "TRT Haber", "MAPS" to "Harita", "WAZE" to "Waze", "PAUSE" to "Oynat / duraklat", "GEMINI" to "Gemini (tarayıcı)")
+    val actions = listOf("RADIO" to "Radyo", "TV" to "Canlı TV", "TRT" to "TRT Haber", "MAPS" to "Harita", "WAZE" to "Waze", "PAUSE" to "Oynat / duraklat", "GEMINI" to "Gemini (tarayıcı)", "YOUTUBE" to "YouTube")
     private val defaults = listOf(
         OtoCommand("radyoyu aç", "RADIO", "Radyoyu açıyorum."),
         OtoCommand("radyo aç", "RADIO", "Radyoyu açıyorum."),
@@ -34,16 +34,19 @@ object OtoCommands {
         OtoCommand("haritayı aç", "MAPS", "Haritayı açıyorum."),
         OtoCommand("waze aç", "WAZE", "Waze açılıyor."),
         OtoCommand("duraklat", "PAUSE", "Oynatmayı kontrol ediyorum."),
-        OtoCommand("gemini aç", "GEMINI", "Gemini tarayıcıda açılıyor.")
+        OtoCommand("gemini aç", "GEMINI", "Gemini tarayıcıda açılıyor."),
+        OtoCommand("youtube aç", "YOUTUBE", "YouTube açılıyor."),
+        OtoCommand("youtube\'u aç", "YOUTUBE", "YouTube açılıyor.")
     )
     fun load(context: Context): List<OtoCommand> = try {
         val raw = context.getSharedPreferences("oto_commands", Context.MODE_PRIVATE).getString("items", null)
         if (raw == null) defaults else {
             val array = JSONArray(raw)
-            (0 until array.length()).map { i ->
+            val saved = (0 until array.length()).map { i ->
                 val o = array.getJSONObject(i)
                 OtoCommand(o.getString("phrase"), o.getString("action"), o.optString("reply"), o.optBoolean("enabled", true))
             }
+            saved + defaults.filter { default -> default.action == "YOUTUBE" && saved.none { it.phrase == default.phrase } }
         }
     } catch (_: Exception) { defaults }
     fun save(context: Context, commands: List<OtoCommand>) {
