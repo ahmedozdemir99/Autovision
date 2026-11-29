@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.UUID
+import org.json.JSONArray
 import javax.inject.Inject
 
 @HiltViewModel
@@ -47,7 +48,49 @@ class MainViewModel @Inject constructor(
 
     val playbackState: StateFlow<PlaybackUiState> = playbackEngine.state
 
-    val radioStations: List<RadioStation> = StarterMediaCatalog.starterRadioStations
+    private val _radioStations = MutableStateFlow(StarterMediaCatalog.starterRadioStations)
+    val radioStations: StateFlow<List<RadioStation>> = _radioStations.asStateFlow()
+    private val _radioDirectoryStatus = MutableStateFlow<String?>(null)
+    val radioDirectoryStatus: StateFlow<String?> = _radioDirectoryStatus.asStateFlow()
+
+    fun refreshRadioStations() {
+        viewModelScope.launch {
+            _radioDirectoryStatus.value = "Türkçe radyo istasyonları yükleniyor..."
+            try {
+                val discovered = withContext(Dispatchers.IO) {
+                    val request = Request.Builder()
+                        .url("https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/TR?hidebroken=true&order=clickcount&reverse=true&limit=100")
+                        .header("User-Agent", "AutoVisionX/1.1")
+                        .build()
+                    okHttpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) error("Radyo dizini HTTP ${response.code}")
+                        val body = response.body?.string().orEmpty()
+                        val items = JSONArray(body)
+                        val template = StarterMediaCatalog.starterRadioStations.first()
+                        buildList {
+                            for (i in 0 until items.length()) {
+                                val item = items.getJSONObject(i)
+                                val url = item.optString("url_resolved")
+                                val name = item.optString("name").trim()
+                                if (!url.startsWith("https://") || name.isBlank()) continue
+                                add(template.copy(
+                                    id = "rb-" + item.optString("stationuuid", i.toString()),
+                                    name = name,
+                                    streamUrl = url,
+                                    genre = item.optString("tags").take(60)
+                                ))
+                            }
+                        }
+                    }
+                }
+                _radioStations.value = (StarterMediaCatalog.starterRadioStations + discovered)
+                    .distinctBy { it.streamUrl }
+                _radioDirectoryStatus.value = "${_radioStations.value.size} istasyon listelendi. Yayınlar değişebilir."
+            } catch (_: Exception) {
+                _radioDirectoryStatus.value = "Radyo dizinine ulaşılamadı; başlangıç istasyonları kullanılabilir."
+            }
+        }
+    }
 
     // Güvenli varsayılan: araç hız sensörü PARKED veya kullanıcı parkta olduğunu onaylamadıkça UNKNOWN kalır
     private val _manualParkConfirmed = MutableStateFlow(false)
@@ -71,6 +114,7 @@ class MainViewModel @Inject constructor(
     val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
 
     init {
+        refreshRadioStations()
         viewModelScope.launch {
             if (channelDao.observeAllChannels().first().isEmpty()) {
                 val starterEntities = StarterMediaCatalog.starterChannels.map { ch ->
@@ -151,7 +195,7 @@ class MainViewModel @Inject constructor(
 
     fun playRadioByVoice(query: String) {
         val normalized = query.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
-        val station = radioStations.firstOrNull {
+        val station = radioStations.value.firstOrNull {
             it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(normalized)
         }
         if (station == null) {
