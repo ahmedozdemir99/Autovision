@@ -1,6 +1,7 @@
 package com.autovisionx.app
 
 import android.content.Intent
+import android.content.Context
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import java.util.Locale
@@ -64,6 +65,37 @@ import com.autovisionx.app.ui.screens.RadioScreen
 import com.autovisionx.app.ui.theme.AutoVisionThemes
 import com.autovisionx.app.ui.viewmodel.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
+
+private fun launchNavigation(context: Context, destination: String? = null, waze: Boolean = false): Boolean {
+    val target = destination?.trim()?.takeIf { it.isNotEmpty() }
+    val preferredPackage = if (waze) "com.waze" else "com.google.android.apps.maps"
+    val nativeIntent = if (target == null) {
+        context.packageManager.getLaunchIntentForPackage(preferredPackage)
+    } else if (waze) {
+        Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=" +
+            Uri.encode(target) + "&navigate=yes")).setPackage(preferredPackage)
+    } else {
+        Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(target)))
+            .setPackage(preferredPackage)
+    }
+    val fallback = if (target == null) {
+        "https://www.google.com/maps"
+    } else {
+        "https://www.google.com/maps/dir/?api=1&destination=" +
+            Uri.encode(target) + "&travelmode=driving"
+    }
+    for (intent in listOfNotNull(nativeIntent, Intent(Intent.ACTION_VIEW, Uri.parse(fallback)))) {
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return true
+        } catch (_: android.content.ActivityNotFoundException) {
+            // Try the browser if the preferred navigation app is not installed.
+        } catch (_: SecurityException) {
+            // Try the browser if launching the preferred app is restricted.
+        }
+    }
+    return false
+}
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -208,6 +240,18 @@ private fun AutoVisionPhoneShell(
                     voiceFeedback = "Gemini ekranı açıldı."
                 } else voiceFeedback = "Gemini ekranı park halinde kullanılabilir."
             }
+            command.contains("navigasyon", ignoreCase = true) ||
+                command.contains("yol tarifi", ignoreCase = true) ||
+                command.contains("harita", ignoreCase = true) -> {
+                val destination = command
+                    .replace(Regex("(?i)navigasyon|yol tarifi|harita|aç|başlat|götür|git"), "")
+                    .trim().trimEnd('a', 'e', 'y').trim()
+                val waze = command.contains("waze", ignoreCase = true)
+                val cleaned = destination.replace(Regex("(?i)waze|google maps|maps"), "").trim()
+                voiceFeedback = if (launchNavigation(context, cleaned.ifEmpty { null }, waze)) {
+                    "Navigasyon açılıyor."
+                } else "Navigasyon uygulaması açılamadı."
+            }
             command.contains("duraklat", ignoreCase = true) -> {
                 viewModel.togglePlayPause()
                 voiceFeedback = "Oynatma kontrolü uygulandı."
@@ -337,20 +381,13 @@ private fun AutoVisionPhoneShell(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps"))
-                                            .setPackage("com.google.android.apps.maps")
-                                        try { context.startActivity(intent) } catch (_: Exception) {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
-                                        }
+                                        voiceFeedback = if (launchNavigation(context)) "Google Maps açılıyor." else "Haritalar açılamadı."
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Google Maps") }
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul"))
-                                        try { context.startActivity(intent) } catch (_: Exception) {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
-                                        }
+                                        voiceFeedback = if (launchNavigation(context, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Waze") }
