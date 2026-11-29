@@ -68,30 +68,26 @@ import dagger.hilt.android.AndroidEntryPoint
 
 private fun launchNavigation(context: Context, destination: String? = null, waze: Boolean = false): Boolean {
     val target = destination?.trim()?.takeIf { it.isNotEmpty() }
-    val preferredPackage = if (waze) "com.waze" else "com.google.android.apps.maps"
-    val nativeIntent = if (target == null) {
-        context.packageManager.getLaunchIntentForPackage(preferredPackage)
-    } else if (waze) {
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul?q=" +
-            Uri.encode(target) + "&navigate=yes")).setPackage(preferredPackage)
-    } else {
-        Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(target)))
-            .setPackage(preferredPackage)
-    }
-    val fallback = if (target == null) {
-        "https://www.google.com/maps"
-    } else {
-        "https://www.google.com/maps/dir/?api=1&destination=" +
+    val mapsUri = if (target == null) "https://www.google.com/maps"
+        else "https://www.google.com/maps/dir/?api=1&destination=" +
             Uri.encode(target) + "&travelmode=driving"
-    }
-    for (intent in listOfNotNull(nativeIntent, Intent(Intent.ACTION_VIEW, Uri.parse(fallback)))) {
+    val wazeUri = if (target == null) "https://waze.com/ul"
+        else "https://waze.com/ul?q=" + Uri.encode(target) + "&navigate=yes"
+    val url = if (waze) wazeUri else mapsUri
+    // ACTION_VIEW on a web URI lets Android resolve installed apps or a browser,
+    // without requiring package visibility or getLaunchIntentForPackage().
+    val candidates = listOf(
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
+        Intent(Intent.ACTION_VIEW, Uri.parse(if (waze) mapsUri else "https://www.google.com/maps"))
+    )
+    for (intent in candidates) {
         try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(intent)
             return true
         } catch (_: android.content.ActivityNotFoundException) {
-            // Try the browser if the preferred navigation app is not installed.
+            // Try the next supported navigation URL.
         } catch (_: SecurityException) {
-            // Try the browser if launching the preferred app is restricted.
+            // Try a browser-compatible fallback.
         }
     }
     return false
