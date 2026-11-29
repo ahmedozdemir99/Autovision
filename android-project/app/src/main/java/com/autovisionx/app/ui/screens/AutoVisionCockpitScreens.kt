@@ -541,7 +541,24 @@ fun IptvScreen(
             }
         }
 
-        items(channels, key = { it.id }) { channel ->
+        // Put familiar national broadcasters first, then news, sports and other channels.
+        // Favorites are preserved and appear ahead of non-favorites.
+        items(channels.sortedWith(compareBy<ChannelEntity> {
+            if (it.isFavorite) 0 else 1
+        }.thenBy { channel ->
+            val name = channel.name.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
+                .replace(Regex("[^a-z0-9çğıöşü ]"), " ").trim()
+            val familiar = listOf(
+                "trt 1", "atv", "kanal d", "show tv", "star tv", "now tv",
+                "tv8", "kanal 7", "trt haber", "a haber", "cnn türk",
+                "ntv", "habertürk", "halk tv", "sözcü tv", "tv100",
+                "trt spor", "aspor", "beyaz tv", "teve2", "360", "trt çocuk"
+            )
+            val index = familiar.indexOfFirst { known ->
+                name == known || name.startsWith("$" + "{known} ") || name.startsWith(known + " ")
+            }
+            if (index >= 0) index else 1000
+        }.thenBy { it.name }), key = { it.id }) { channel ->
             val isCurrent = playback.activeUrl == channel.streamUrl
             Card(
                 modifier = Modifier
