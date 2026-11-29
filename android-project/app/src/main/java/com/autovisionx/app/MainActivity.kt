@@ -179,6 +179,7 @@ private fun AutoVisionPhoneShell(
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
+    var quickSection by rememberSaveable { mutableStateOf("navigation") }
     var navigationDestination by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val context = LocalContext.current
@@ -288,58 +289,53 @@ private fun AutoVisionPhoneShell(
                                 Text(if (showQuickActions) "Auto araçlarını gizle" else "Auto Asistan • Araçları aç")
                             }
                             if (showQuickActions) {
-                            OutlinedTextField(value = navigationDestination, onValueChange = { navigationDestination = it }, label = { Text("Nereye gidelim?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Button(
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B)),
-                                onClick = {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf("navigation" to "Harita", "media" to "Medya", "help" to "Komutlar").forEach { (id, label) ->
+                                        Button(
+                                            onClick = { quickSection = if (quickSection == id) "" else id },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (quickSection == id) Color(0xFF18C9E3) else Color(0xFF51417D),
+                                                contentColor = if (quickSection == id) Color(0xFF08131B) else Color.White
+                                            )
+                                        ) { Text(label) }
                                     }
-                                    try { voiceLauncher.launch(intent) }
-                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Auto — Konuş") }
-                            Text(voiceFeedback, style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        voiceFeedback = if (launchNavigation(context, navigationDestination)) "Google Maps açılıyor." else "Haritalar açılamadı."
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Google Maps") }
-                                OutlinedButton(
-                                    onClick = {
-                                        voiceFeedback = if (launchNavigation(context, navigationDestination, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Waze") }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (driveState == VehicleDriveState.PARKED) {
-                                            try {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                                    Uri.parse("https://gemini.google.com/app")))
-                                                voiceFeedback = "Gemini tarayıcıda açılıyor."
-                                            } catch (_: Exception) {
-                                                voiceFeedback = "Gemini açılamadı."
-                                            }
-                                        } else voiceFeedback = "Gemini park halinde kullanılabilir."
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Gemini / Web") }
-                                OutlinedButton(
-                                    onClick = {
+                                }
+                                if (quickSection == "navigation") {
+                                    OutlinedTextField(value = navigationDestination, onValueChange = { navigationDestination = it }, label = { Text("Nereye gidelim?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { voiceFeedback = if (launchNavigation(context, navigationDestination)) "Harita açılıyor." else "Harita açılamadı." }, modifier = Modifier.weight(1f)) { Text("Maps") }
+                                        OutlinedButton(onClick = { voiceFeedback = if (launchNavigation(context, navigationDestination, waze = true)) "Waze açılıyor." else "Waze açılamadı." }, modifier = Modifier.weight(1f)) { Text("Waze") }
+                                    }
+                                }
+                                if (quickSection == "media") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { selectedTab = CockpitTab.RADIO; showQuickActions = false }, modifier = Modifier.weight(1f)) { Text("Radyo") }
+                                        OutlinedButton(onClick = { selectedTab = CockpitTab.TV; showQuickActions = false }, modifier = Modifier.weight(1f)) { Text("TV") }
+                                    }
+                                    OutlinedButton(onClick = {
                                         viewModel.importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u")
                                         selectedTab = CockpitTab.TV
+                                        showQuickActions = false
+                                    }, modifier = Modifier.fillMaxWidth()) { Text("TR TV listesini yenile") }
+                                }
+                                if (quickSection == "help") {
+                                    Text("Auto, navigasyon aç • Auto, radyo TRT FM • Auto, TRT Haber aç • Auto, duraklat", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B)),
+                                    onClick = {
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
+                                        }
+                                        try { voiceLauncher.launch(intent) }
+                                        catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
                                     },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("TR TV listesi") }
-                            }
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Auto — Konuş") }
+                                Text(voiceFeedback, style = MaterialTheme.typography.bodySmall, color = Color.White)
                             }
                         }
                     }
