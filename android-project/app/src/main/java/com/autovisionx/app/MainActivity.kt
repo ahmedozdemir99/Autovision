@@ -204,6 +204,14 @@ private fun AutoVisionPhoneShell(
                                 },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Waze") }
+                            OutlinedButton(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://autovision-5r0.pages.dev"))
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Canlı X") }
                         }
                     }
                 }
