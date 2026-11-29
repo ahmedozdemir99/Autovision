@@ -67,6 +67,7 @@ import com.autovisionx.app.ui.screens.CockpitTab
 import com.autovisionx.app.ui.screens.CockpitTopBar
 import com.autovisionx.app.ui.screens.ConnectionDiagnosticsScreen
 import com.autovisionx.app.ui.screens.HomeCockpitScreen
+import com.autovisionx.app.ui.screens.ModernCockpitHome
 import com.autovisionx.app.ui.screens.OtoRobot
 import com.autovisionx.app.ui.screens.OtoCommandEditor
 import com.autovisionx.app.ui.screens.OtoCommands
@@ -538,35 +539,41 @@ private fun AutoVisionPhoneShell(
                     } else if (showOtoCommands) {
                         OtoCommandEditor(onClose = { showOtoCommands = false })
                     } else if (selectedTab == CockpitTab.HOME) {
-                        // Never nest HomeCockpitScreen's LazyColumn inside another vertical LazyColumn:
-                        // Compose throws IllegalStateException for infinite vertical constraints.
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            OtoRobot(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                speaking = hasVoiceResult && voiceFeedback.isNotBlank(),
-                                onSpeak = {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
-                                    }
-                                    try { voiceLauncher.launch(intent) }
-                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
-                                },
-                                onCommands = { showOtoCommands = true }
-                            )
-                            OutlinedButton(
-                                onClick = { voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı." },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                            ) { Text("▶ YouTube") }
-                            OutlinedButton(
-                                onClick = { showQuickActions = !showQuickActions },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                            ) { Text(if (showQuickActions) "Araçları gizle" else "Harita • Medya • Araçlar") }
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                content(selectedTab) { selectedTab = it }
-                            }
-                        }
+                        ModernCockpitHome(
+                            parked = driveState == VehicleDriveState.PARKED,
+                            playing = viewModel.playbackState.value.activeTitle,
+                            onNavigation = { launchNavigation(context) },
+                            onPlayPause = { viewModel.togglePlayPause() },
+                            onYouTube = {
+                                voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context))
+                                    "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir."
+                            },
+                            onTv = { selectedTab = CockpitTab.TV },
+                            onRadio = { selectedTab = CockpitTab.RADIO },
+                            onObd = { selectedTab = CockpitTab.OBD },
+                            onWhatsApp = {
+                                voiceFeedback = if (openInstalledApp(context, listOf("com.whatsapp", "com.whatsapp.w4b")))
+                                    "WhatsApp açılıyor." else "WhatsApp bulunamadı."
+                            },
+                            onCall = {
+                                try { context.startActivity(Intent(Intent.ACTION_DIAL)) }
+                                catch (_: Exception) { voiceFeedback = "Telefon uygulaması açılamadı." }
+                            },
+                            onAutoMusic = {
+                                voiceFeedback = if (openInstalledApp(context, listOf("com.automusic", "com.automusic.app")))
+                                    "AutoMusic açılıyor." else "AutoMusic bulunamadı."
+                            },
+                            onSpeak = {
+                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
+                                }
+                                try { voiceLauncher.launch(intent) }
+                                catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
+                            },
+                            onCommands = { showOtoCommands = true }
+                        )
                     } else {
                         content(selectedTab) { selectedTab = it }
                     }
