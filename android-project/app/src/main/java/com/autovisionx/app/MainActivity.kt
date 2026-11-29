@@ -1,6 +1,8 @@
 package com.autovisionx.app
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -26,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.autovisionx.app.core.model.VehicleDriveState
@@ -171,6 +179,34 @@ private fun AutoVisionPhoneShell(
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     content(selectedTab) { selectedTab = it }
+                    if (selectedTab == CockpitTab.HOME) {
+                        val context = LocalContext.current
+                        Row(
+                            modifier = Modifier.fillMaxWidth().align(androidx.compose.ui.Alignment.BottomCenter)
+                                .background(MaterialTheme.colorScheme.surface).padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="))
+                                        .setPackage("com.google.android.apps.maps")
+                                    try { context.startActivity(intent) } catch (_: Exception) {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Google Maps") }
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul"))
+                                    try { context.startActivity(intent) } catch (_: Exception) {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Waze") }
+                        }
+                    }
                 }
             }
         }
