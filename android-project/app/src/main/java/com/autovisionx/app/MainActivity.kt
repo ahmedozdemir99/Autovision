@@ -272,6 +272,58 @@ private fun AutoVisionPhoneShell(
         },
         bottomBar = {
             if (!isLandscape) {
+                    if (selectedTab == CockpitTab.HOME && !showWebFeatures) {
+                        val context = LocalContext.current
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
+                                    }
+                                    try { voiceLauncher.launch(intent) }
+                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Auto — Sesli komut") }
+                            Text(voiceFeedback, style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        voiceFeedback = if (launchNavigation(context)) "Google Maps açılıyor." else "Haritalar açılamadı."
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Google Maps") }
+                                OutlinedButton(
+                                    onClick = {
+                                        voiceFeedback = if (launchNavigation(context, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Waze") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (driveState == VehicleDriveState.PARKED) showWebFeatures = true
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Gemini / Web") }
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u")
+                                        selectedTab = CockpitTab.TV
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("TR TV listesi") }
+                            }
+                        }
+                    }
                 NavigationBar {
                     CockpitTab.entries.forEach { tab ->
                         NavigationBarItem(
@@ -356,59 +408,7 @@ private fun AutoVisionPhoneShell(
                     } else {
                         content(selectedTab) { selectedTab = it }
                     }
-                    if (selectedTab == CockpitTab.HOME && !showWebFeatures) {
-                        val context = LocalContext.current
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                                .align(androidx.compose.ui.Alignment.BottomCenter)
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
-                                    }
-                                    try { voiceLauncher.launch(intent) }
-                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Auto — Sesli komut") }
-                            Text(voiceFeedback, style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        voiceFeedback = if (launchNavigation(context)) "Google Maps açılıyor." else "Haritalar açılamadı."
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Google Maps") }
-                                OutlinedButton(
-                                    onClick = {
-                                        voiceFeedback = if (launchNavigation(context, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Waze") }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (driveState == VehicleDriveState.PARKED) showWebFeatures = true
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Gemini / Web") }
-                                OutlinedButton(
-                                    onClick = {
-                                        viewModel.importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u")
-                                        selectedTab = CockpitTab.TV
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("TR TV listesi") }
-                            }
-                        }
-                    }
+
                 }
             }
         }
