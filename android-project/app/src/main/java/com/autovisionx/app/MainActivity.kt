@@ -74,6 +74,14 @@ import com.autovisionx.app.ui.theme.AutoVisionThemes
 import com.autovisionx.app.ui.viewmodel.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
+private fun launchYouTube(context: Context): Boolean {
+    return try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE))
+        true
+    } catch (_: Exception) { false }
+}
+
 private fun launchNavigation(context: Context, destination: String? = null, waze: Boolean = false): Boolean {
     val target = destination?.trim()?.takeIf { it.isNotEmpty() }
     val mapsUrl = if (target == null) "https://www.google.com/maps"
@@ -225,6 +233,9 @@ private fun AutoVisionPhoneShell(
                     "MAPS" -> launchNavigation(context)
                     "WAZE" -> launchNavigation(context, waze = true)
                     "PAUSE" -> viewModel.togglePlayPause()
+                    "YOUTUBE" -> {
+                        voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı."
+                    }
                     "GEMINI" -> {
                         if (driveState == VehicleDriveState.PARKED) {
                             try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app"))) }
@@ -232,7 +243,7 @@ private fun AutoVisionPhoneShell(
                         } else voiceFeedback = "Gemini yalnızca park halinde açılabilir."
                     }
                 }
-                if (custom.action != "GEMINI" || driveState == VehicleDriveState.PARKED) {
+                if ((custom.action != "GEMINI" && custom.action != "YOUTUBE") || driveState == VehicleDriveState.PARKED) {
                     voiceFeedback = custom.reply.ifBlank { "Komut uygulandı." }
                 }
             }
@@ -255,6 +266,9 @@ private fun AutoVisionPhoneShell(
                 command.contains("tv", ignoreCase = true) -> {
                 selectedTab = CockpitTab.TV
                 voiceFeedback = "TV ekranı açıldı."
+            }
+            command.contains("youtube", ignoreCase = true) || command.contains("yutub", ignoreCase = true) -> {
+                voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı."
             }
             command.contains("gemini", ignoreCase = true) ||
                 command.contains("yapay zeka", ignoreCase = true) -> {
@@ -465,6 +479,10 @@ private fun AutoVisionPhoneShell(
                                 },
                                 onCommands = { showOtoCommands = true }
                             )
+                            OutlinedButton(
+                                onClick = { voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı." },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            ) { Text("▶ YouTube") }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 content(selectedTab) { selectedTab = it }
                             }
