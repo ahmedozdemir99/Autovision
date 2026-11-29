@@ -172,6 +172,7 @@ private fun AutoVisionPhoneShell(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
+    var showQuickActions by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val context = LocalContext.current
     var voiceFeedback by rememberSaveable { mutableStateOf("Auto, komutunu söyle") }
@@ -272,6 +273,10 @@ private fun AutoVisionPhoneShell(
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            OutlinedButton(onClick = { showQuickActions = !showQuickActions }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (showQuickActions) "Araçları gizle" else "Auto • Navigasyon • Gemini")
+                            }
+                            if (showQuickActions) {
                             OutlinedButton(
                                 onClick = {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -321,6 +326,7 @@ private fun AutoVisionPhoneShell(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("TR TV listesi") }
+                            }
                             }
                         }
                     }
