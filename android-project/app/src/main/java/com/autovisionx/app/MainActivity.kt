@@ -4,6 +4,10 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -130,6 +134,8 @@ private fun AutoVisionPhoneShell(
     content: @Composable (CockpitTab, (CockpitTab) -> Unit) -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
+    var showWebFeatures by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
@@ -177,8 +183,22 @@ private fun AutoVisionPhoneShell(
 
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    content(selectedTab) { selectedTab = it }
-                    if (selectedTab == CockpitTab.HOME) {
+                    if (showWebFeatures && driveState == VehicleDriveState.PARKED) {
+                        AndroidView(
+                            factory = { context ->
+                                WebView(context).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    webViewClient = WebViewClient()
+                                    loadUrl("https://autovision-5r0.pages.dev")
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        content(selectedTab) { selectedTab = it }
+                    }
+                    if (selectedTab == CockpitTab.HOME && !showWebFeatures) {
                         val context = LocalContext.current
                         Column(
                             modifier = Modifier.fillMaxWidth()
@@ -211,10 +231,10 @@ private fun AutoVisionPhoneShell(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://autovision-5r0.pages.dev")))
+                                        if (driveState == VehicleDriveState.PARKED) showWebFeatures = true
                                     },
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Canlı X") }
+                                ) { Text("Gemini / Web") }
                                 OutlinedButton(
                                     onClick = {
                                         viewModel.importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u")
