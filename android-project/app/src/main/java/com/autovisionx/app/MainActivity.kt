@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -173,6 +174,7 @@ private fun AutoVisionPhoneShell(
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
+    var navigationDestination by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val context = LocalContext.current
     var voiceFeedback by rememberSaveable { mutableStateOf("Auto, komutunu söyle") }
@@ -277,6 +279,7 @@ private fun AutoVisionPhoneShell(
                                 Text(if (showQuickActions) "Araçları gizle" else "Auto • Navigasyon • Gemini")
                             }
                             if (showQuickActions) {
+                            OutlinedTextField(value = navigationDestination, onValueChange = { navigationDestination = it }, label = { Text("Nereye gidelim?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedButton(
                                 onClick = {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -293,13 +296,13 @@ private fun AutoVisionPhoneShell(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        voiceFeedback = if (launchNavigation(context)) "Google Maps açılıyor." else "Haritalar açılamadı."
+                                        voiceFeedback = if (launchNavigation(context, navigationDestination)) "Google Maps açılıyor." else "Haritalar açılamadı."
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Google Maps") }
                                 OutlinedButton(
                                     onClick = {
-                                        voiceFeedback = if (launchNavigation(context, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
+                                        voiceFeedback = if (launchNavigation(context, navigationDestination, waze = true)) "Waze açılıyor." else "Navigasyon açılamadı."
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Waze") }
