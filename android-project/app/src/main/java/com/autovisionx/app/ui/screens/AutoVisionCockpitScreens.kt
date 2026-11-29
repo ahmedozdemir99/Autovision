@@ -97,21 +97,16 @@ fun CockpitTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column {
             Text(
                 text = "AUTOVISION X",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Opel Astra K · R 4.0 IntelliLink",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
             )
         }
 
@@ -125,15 +120,15 @@ fun CockpitTopBar(
                 VehicleDriveState.UNKNOWN -> Color(0xFFF59E0B)
             }
             val parkLabel = when (driveState) {
-                VehicleDriveState.PARKED -> "P · PARK MODU"
-                VehicleDriveState.DRIVING -> "D · SÜRÜŞ KİLİTLİ"
-                VehicleDriveState.UNKNOWN -> "? · PARK ONAYI BEKLENİYOR"
+                VehicleDriveState.PARKED -> "PARK"
+                VehicleDriveState.DRIVING -> "SÜRÜŞ"
+                VehicleDriveState.UNKNOWN -> "PARK?"
             }
 
             OutlinedButton(
                 onClick = onToggleParkConfirm,
                 border = BorderStroke(1.dp, parkColor.copy(alpha = 0.5f)),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = parkLabel,
