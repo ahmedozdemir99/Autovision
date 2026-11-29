@@ -449,11 +449,6 @@ fun IptvScreen(
                     if (playback.isVideo && playback.activeUrl != null) {
                         if (!isFullscreen) {
                             TvVideoSurface(playbackEngine = playbackEngine, selectedEngine = selectedEngine, activeUrl = playback.activeUrl!!)
-                            Button(
-                                onClick = { isFullscreen = true },
-                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xCC211B38))
-                            ) { Text("⛶ Tam ekran") }
                         }
                     } else {
                         Text(
@@ -462,6 +457,16 @@ fun IptvScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
+                }
+            }
+            item {
+                Button(
+                    onClick = { isFullscreen = true },
+                    enabled = playback.isVideo && playback.activeUrl != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF51417D))
+                ) {
+                    Text(if (playback.isVideo && playback.activeUrl != null) "⛶ TV'yi Tam Ekran Aç" else "⛶ Tam ekran için kanal seç")
                 }
             }
         }
