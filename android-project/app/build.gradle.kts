@@ -25,6 +25,26 @@ android {
         }
     }
 
+    // Optional persistent signing for upgradeable debug APKs.
+    // Configure the four environment variables in a trusted CI secret store.
+    val signingPath = System.getenv("AUTOVISION_KEYSTORE_PATH")
+    val signingPassword = System.getenv("AUTOVISION_KEYSTORE_PASSWORD")
+    val signingAlias = System.getenv("AUTOVISION_KEY_ALIAS")
+    val signingKeyPassword = System.getenv("AUTOVISION_KEY_PASSWORD")
+    val hasSigning = listOf(signingPath, signingPassword, signingAlias, signingKeyPassword)
+        .all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (hasSigning) {
+            create("persistentDebug") {
+                storeFile = file(signingPath!!)
+                storePassword = signingPassword
+                keyAlias = signingAlias
+                keyPassword = signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -37,6 +57,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            if (hasSigning) signingConfig = signingConfigs.getByName("persistentDebug")
         }
     }
 
