@@ -230,8 +230,12 @@ private fun AutoVisionPhoneShell(
                 command.contains("yapay zeka", ignoreCase = true) -> {
                 if (driveState == VehicleDriveState.PARKED) {
                     selectedTab = CockpitTab.HOME
-                    showWebFeatures = true
-                    voiceFeedback = "Gemini ekranı açıldı."
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://gemini.google.com/app")))
+                        voiceFeedback = "Gemini tarayıcıda açılıyor."
+                    } catch (_: Exception) {
+                        voiceFeedback = "Gemini açılamadı."
+                    }
                 } else voiceFeedback = "Gemini ekranı park halinde kullanılabilir."
             }
             command.contains("navigasyon", ignoreCase = true) ||
@@ -239,7 +243,7 @@ private fun AutoVisionPhoneShell(
                 command.contains("harita", ignoreCase = true) -> {
                 val destination = command
                     .replace(Regex("(?i)navigasyon|yol tarifi|harita|aç|başlat|götür|git"), "")
-                    .trim().trimEnd('a', 'e', 'y').trim()
+                    .trim()
                 val waze = command.contains("waze", ignoreCase = true)
                 val cleaned = destination.replace(Regex("(?i)waze|google maps|maps"), "").trim()
                 voiceFeedback = if (launchNavigation(context, cleaned.ifEmpty { null }, waze)) {
