@@ -84,6 +84,19 @@ private fun openInstalledApp(context: Context, packages: List<String>): Boolean 
             if (intent != null) { context.startActivity(intent); return true }
         } catch (_: Exception) { }
     }
+    // AutoMusic package IDs differ between vendors: also look up the installed launcher label.
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val manager = context.packageManager
+    val candidates = manager.queryIntentActivities(launcher, 0)
+    for (info in candidates) {
+        val label = info.loadLabel(manager).toString().lowercase(java.util.Locale.ROOT)
+        if ("automusic" in label.replace(" ", "") || "oto müzik" in label) {
+            try {
+                val launch = manager.getLaunchIntentForPackage(info.activityInfo.packageName)
+                if (launch != null) { context.startActivity(launch); return true }
+            } catch (_: Exception) { }
+        }
+    }
     return false
 }
 
