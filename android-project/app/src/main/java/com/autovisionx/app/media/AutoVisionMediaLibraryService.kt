@@ -98,7 +98,7 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
 
                 "favorites_root" -> serviceScope.future {
                     val channels = channelDao.observeAllChannels().first()
-                        .filter { it.isFavorite }
+                        .filter { it.isFavorite && it.streamUrl.startsWith("https://") }
                         .map { ch ->
                             MediaItem.Builder()
                                 .setMediaId("channel:${ch.id}")
@@ -115,6 +115,10 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                         }
                     LibraryResult.ofItemList(ImmutableList.copyOf(channels), params)
                 }
+
+                "local_music_root" -> Futures.immediateFuture(
+                    LibraryResult.ofItemList(ImmutableList.of(), params)
+                )
 
                 else -> Futures.immediateFuture(
                     LibraryResult.ofItemList(ImmutableList.of(), params)
