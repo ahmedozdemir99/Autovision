@@ -15,7 +15,7 @@ data class UserPreferences(
     val themeId: String = "ocean-blue",
     val isDarkTheme: Boolean = true,
     val bufferSeconds: Int = 20,
-    val preferredEngine: String = "media3",
+    val preferredEngine: String = "libvlc",
     val hardwareAccelEnabled: Boolean = true
 )
 
@@ -36,7 +36,7 @@ class UserPreferencesRepository @Inject constructor(
             themeId = prefs[Keys.THEME_ID] ?: "ocean-blue",
             isDarkTheme = prefs[Keys.IS_DARK] ?: true,
             bufferSeconds = prefs[Keys.BUFFER_SEC] ?: 20,
-            preferredEngine = prefs[Keys.ENGINE] ?: "media3",
+            preferredEngine = prefs[Keys.ENGINE] ?: "libvlc",
             hardwareAccelEnabled = prefs[Keys.HW_ACCEL] ?: true
         )
     }
