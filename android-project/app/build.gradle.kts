@@ -14,8 +14,8 @@ android {
         applicationId = "com.autovisionx.app"
         minSdk = 29 // Android 10
         targetSdk = 35 // Android 15 (Xiaomi Redmi Note 13 4G / HyperOS 2)
-        versionCode = 1
-        versionName = "1.0.0-alpha"
+        versionCode = 2
+        versionName = "1.1.0-alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
