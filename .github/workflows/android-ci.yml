@@ -94,6 +94,27 @@ jobs:
           echo "::error::Android tests, build or lint failed. Download Android-diagnostics artifact."
           exit 1
 
+      - name: Record APK signing identity and checksum
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          sha256sum "$APK" | tee apk-sha256.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | tee apk-signing.txt
+          {
+            echo "### APK signing and checksum"
+            echo '~~~'
+            cat apk-sha256.txt apk-signing.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK identity report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-apk-identity
+          path: |
+            android-project/apk-sha256.txt
+            android-project/apk-signing.txt
+          retention-days: 30
+
       - name: Prepare AutoVisionX-debug.apk artifact
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk AutoVisionX-debug.apk
