@@ -135,6 +135,32 @@ class MainViewModel @Inject constructor(
         )
     }
 
+    fun playChannelByVoice(query: String) {
+        viewModelScope.launch {
+            val normalized = query.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
+            val channel = channelDao.observeAllChannels().first().firstOrNull {
+                it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(normalized)
+            }
+            if (channel == null) {
+                _importStatus.value = "Sesli komut: '$query' kanalı bulunamadı."
+            } else {
+                playIptvChannel(channel)
+            }
+        }
+    }
+
+    fun playRadioByVoice(query: String) {
+        val normalized = query.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
+        val station = radioStations.firstOrNull {
+            it.name.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(normalized)
+        }
+        if (station == null) {
+            _importStatus.value = "Sesli komut: '$query' radyosu bulunamadı."
+        } else {
+            playRadioStation(station)
+        }
+    }
+
     fun togglePlayPause() {
         playbackEngine.togglePlayPause()
     }
