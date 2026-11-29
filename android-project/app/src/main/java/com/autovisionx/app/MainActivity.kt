@@ -180,38 +180,49 @@ private fun AutoVisionPhoneShell(
                     content(selectedTab) { selectedTab = it }
                     if (selectedTab == CockpitTab.HOME) {
                         val context = LocalContext.current
-                        Row(
-                            modifier = Modifier.fillMaxWidth().align(androidx.compose.ui.Alignment.BottomCenter)
-                                .background(MaterialTheme.colorScheme.surface).padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .align(androidx.compose.ui.Alignment.BottomCenter)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps"))
-                                        .setPackage("com.google.android.apps.maps")
-                                    try { context.startActivity(intent) } catch (_: Exception) {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Google Maps") }
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul"))
-                                    try { context.startActivity(intent) } catch (_: Exception) {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Waze") }
-                            OutlinedButton(
-                                onClick = {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://autovision-5r0.pages.dev"))
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Canlı X") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps"))
+                                            .setPackage("com.google.android.apps.maps")
+                                        try { context.startActivity(intent) } catch (_: Exception) {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Google Maps") }
+                                OutlinedButton(
+                                    onClick = {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://waze.com/ul"))
+                                        try { context.startActivity(intent) } catch (_: Exception) {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Waze") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://autovision-5r0.pages.dev")))
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Canlı X") }
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.importM3uPlaylist("https://iptv-org.github.io/iptv/countries/tr.m3u")
+                                        selectedTab = CockpitTab.TV
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("TR TV listesi") }
+                            }
                         }
                     }
                 }
