@@ -2,6 +2,11 @@ package com.autovisionx.app
 
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import java.util.Locale
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.res.Configuration
@@ -142,9 +147,29 @@ private fun AutoVisionPhoneShell(
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
     val context = LocalContext.current
     var voiceFeedback by rememberSaveable { mutableStateOf("Auto, komutunu söyle") }
+    var speechReady by remember { mutableStateOf(false) }
+    val tts = remember {
+        TextToSpeech(context.applicationContext) { status ->
+            speechReady = status == TextToSpeech.SUCCESS
+        }
+    }
+    DisposableEffect(tts) {
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+    var hasVoiceResult by remember { mutableStateOf(false) }
+    LaunchedEffect(voiceFeedback, speechReady, hasVoiceResult) {
+        if (hasVoiceResult && speechReady) {
+            tts.language = Locale.forLanguageTag("tr-TR")
+            tts.speak(voiceFeedback, TextToSpeech.QUEUE_FLUSH, null, "auto-voice-feedback")
+        }
+    }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
+        hasVoiceResult = true
         val command = spoken.removePrefix("Auto").removePrefix("auto").trim().trimStart(',', '!')
         when {
             spoken.isBlank() -> voiceFeedback = "Ses algılanamadı."
