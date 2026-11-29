@@ -541,7 +541,7 @@ private fun AutoVisionPhoneShell(
                     } else if (selectedTab == CockpitTab.HOME) {
                         ModernCockpitHome(
                             parked = driveState == VehicleDriveState.PARKED,
-                            playing = viewModel.playbackState.value.activeTitle,
+                            playing = null,
                             onNavigation = { launchNavigation(context) },
                             onPlayPause = { viewModel.togglePlayPause() },
                             onYouTube = {
