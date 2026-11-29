@@ -36,6 +36,12 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Button
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalView
+import android.view.WindowManager
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -367,7 +373,31 @@ fun IptvScreen(
     onConfirmPark: () -> Unit
 ) {
     var m3uUrl by remember { mutableStateOf("") }
+    var isFullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(driveState, playback.isVideo, playback.activeUrl) {
+        if (driveState != VehicleDriveState.PARKED || !playback.isVideo || playback.activeUrl == null) isFullscreen = false
+    }
     val selectedEngine = if (prefs.preferredEngine == "libvlc") MediaEngineType.LIBVLC else MediaEngineType.MEDIA3
+
+    if (isFullscreen && driveState == VehicleDriveState.PARKED && playback.isVideo && playback.activeUrl != null) {
+        Dialog(onDismissRequest = { isFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            val dialogView = LocalView.current
+            DisposableEffect(dialogView) {
+                val window = (dialogView.parent as? DialogWindowProvider)?.window
+                window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN) }
+            }
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                TvVideoSurface(playbackEngine = playbackEngine, selectedEngine = selectedEngine, activeUrl = playback.activeUrl!!)
+                Button(
+                    onClick = { isFullscreen = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xCC211B38))
+                ) { Text("✕ Kapat") }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -417,44 +447,13 @@ fun IptvScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (playback.isVideo && playback.activeUrl != null) {
-                        if (selectedEngine == MediaEngineType.MEDIA3) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx ->
-                                    PlayerView(ctx).apply {
-                                        layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
-                                        useController = true
-                                        playbackEngine.attachMedia3View(this)
-                                    }
-                                },
-                                update = { view ->
-                                    playbackEngine.attachMedia3View(view)
-                                }
-                            )
-                        } else {
-                            DisposableEffect(playback.activeUrl, selectedEngine) {
-                                onDispose {
-                                    playbackEngine.detachLibVlcView()
-                                }
-                            }
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx ->
-                                    VLCVideoLayout(ctx).apply {
-                                        layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
-                                        playbackEngine.attachLibVlcView(this)
-                                    }
-                                },
-                                update = { layout ->
-                                    playbackEngine.attachLibVlcView(layout)
-                                }
-                            )
+                        if (!isFullscreen) {
+                            TvVideoSurface(playbackEngine = playbackEngine, selectedEngine = selectedEngine, activeUrl = playback.activeUrl!!)
+                            Button(
+                                onClick = { isFullscreen = true },
+                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xCC211B38))
+                            ) { Text("⛶ Tam ekran") }
                         }
                     } else {
                         Text(
@@ -575,6 +574,41 @@ fun IptvScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TvVideoSurface(
+    playbackEngine: PlaybackEngine,
+    selectedEngine: MediaEngineType,
+    activeUrl: String
+) {
+    if (selectedEngine == MediaEngineType.MEDIA3) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    useController = true
+                    playbackEngine.attachMedia3View(this)
+                }
+            },
+            update = { view -> playbackEngine.attachMedia3View(view) }
+        )
+    } else {
+        DisposableEffect(activeUrl, selectedEngine) {
+            onDispose { playbackEngine.detachLibVlcView() }
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                VLCVideoLayout(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    playbackEngine.attachLibVlcView(this)
+                }
+            },
+            update = { view -> playbackEngine.attachLibVlcView(view) }
+        )
     }
 }
 
