@@ -296,7 +296,7 @@ private fun AutoVisionPhoneShell(
                         } else voiceFeedback = "Gemini yalnızca park halinde açılabilir."
                     }
                 }
-                if (custom.action !in setOf("GEMINI", "YOUTUBE", "WHATSAPP", "AUTOMUSIC", "CALL") && driveState == VehicleDriveState.PARKED || custom.action !in setOf("GEMINI", "YOUTUBE", "WHATSAPP", "AUTOMUSIC", "CALL")) {
+                if (custom.action !in setOf("GEMINI", "YOUTUBE", "WHATSAPP", "AUTOMUSIC", "CALL")) {
                     voiceFeedback = custom.reply.ifBlank { "Komut uygulandı." }
                 }
             }
@@ -372,7 +372,7 @@ private fun AutoVisionPhoneShell(
                             try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) }
                             catch (_: Exception) { voiceFeedback = "Telefon uygulaması açılamadı." }
                             contactCandidates = emptyList()
-                        }) { Text("$" + "{name} • $" + "{phone}") }
+                        }) { Text(name + " • " + phone) }
                     }
                 }
             },
