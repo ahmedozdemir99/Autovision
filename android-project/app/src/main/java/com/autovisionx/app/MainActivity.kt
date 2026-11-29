@@ -68,24 +68,19 @@ import dagger.hilt.android.AndroidEntryPoint
 
 private fun launchNavigation(context: Context, destination: String? = null, waze: Boolean = false): Boolean {
     val target = destination?.trim()?.takeIf { it.isNotEmpty() }
-    val mapsUri = if (target == null) "https://www.google.com/maps"
+    val mapsUrl = if (target == null) "https://www.google.com/maps"
         else "https://www.google.com/maps/dir/?api=1&destination=" +
             Uri.encode(target) + "&travelmode=driving"
-    val wazeUri = if (target == null) "https://waze.com/ul"
+    val wazeUrl = if (target == null) "https://waze.com/ul"
         else "https://waze.com/ul?q=" + Uri.encode(target) + "&navigate=yes"
-    val url = if (waze) wazeUri else mapsUri
-    // ACTION_VIEW on a web URI lets Android resolve installed apps or a browser,
-    // without requiring package visibility or getLaunchIntentForPackage().
-    val candidates = listOf(
-        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
-        Intent(Intent.ACTION_VIEW, Uri.parse(if (waze) mapsUri else "https://www.google.com/maps"))
-    )
-    for (intent in candidates) {
+    val urls = if (waze) listOf(wazeUrl, mapsUrl) else listOf(mapsUrl)
+    for (url in urls) {
         try {
-            context.startActivity(intent)
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addCategory(Intent.CATEGORY_BROWSABLE))
             return true
         } catch (_: android.content.ActivityNotFoundException) {
-            // Try the next supported navigation URL.
+            // Try a browser-compatible fallback.
         } catch (_: SecurityException) {
             // Try a browser-compatible fallback.
         }
@@ -307,7 +302,15 @@ private fun AutoVisionPhoneShell(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (driveState == VehicleDriveState.PARKED) showWebFeatures = true
+                                        if (driveState == VehicleDriveState.PARKED) {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                                    Uri.parse("https://gemini.google.com/app")))
+                                                voiceFeedback = "Gemini tarayıcıda açılıyor."
+                                            } catch (_: Exception) {
+                                                voiceFeedback = "Gemini açılamadı."
+                                            }
+                                        } else voiceFeedback = "Gemini park halinde kullanılabilir."
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Gemini / Web") }
