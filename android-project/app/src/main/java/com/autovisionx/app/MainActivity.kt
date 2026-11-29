@@ -448,28 +448,26 @@ private fun AutoVisionPhoneShell(
                     } else if (showOtoCommands) {
                         OtoCommandEditor(onClose = { showOtoCommands = false })
                     } else if (selectedTab == CockpitTab.HOME) {
-                        androidx.compose.foundation.lazy.LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            item {
-                                OtoRobot(
-                                    speaking = hasVoiceResult && voiceFeedback.isNotBlank(),
-                                    onSpeak = {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
-                                        }
-                                        try { voiceLauncher.launch(intent) }
-                                        catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
-                                    },
-                                    onCommands = { showOtoCommands = true }
-                                )
+                        // Never nest HomeCockpitScreen's LazyColumn inside another vertical LazyColumn:
+                        // Compose throws IllegalStateException for infinite vertical constraints.
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            OtoRobot(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                speaking = hasVoiceResult && voiceFeedback.isNotBlank(),
+                                onSpeak = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
+                                    }
+                                    try { voiceLauncher.launch(intent) }
+                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
+                                },
+                                onCommands = { showOtoCommands = true }
+                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                content(selectedTab) { selectedTab = it }
                             }
-                            item { Text(voiceFeedback, style = MaterialTheme.typography.bodySmall) }
-                            item { content(selectedTab) { selectedTab = it } }
                         }
                     } else {
                         content(selectedTab) { selectedTab = it }
