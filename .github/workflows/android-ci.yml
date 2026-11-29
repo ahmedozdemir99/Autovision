@@ -50,6 +50,12 @@ jobs:
           code=$?
           cat ci-gradle.log
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          {
+            echo "## AutoVision X Android verification"
+            echo "Exit code: $code"
+            echo "### Failures and warnings"
+            grep -E -i '(^e: |^error: |FAILURE:|FAILED|error:|warning:)' ci-gradle.log | tail -n 100 || true
+          } >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
       - name: Upload complete Gradle and test diagnostics
