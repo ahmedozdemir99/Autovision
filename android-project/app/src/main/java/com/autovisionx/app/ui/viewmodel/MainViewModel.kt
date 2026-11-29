@@ -116,8 +116,10 @@ class MainViewModel @Inject constructor(
     init {
         refreshRadioStations()
         viewModelScope.launch {
-            if (channelDao.observeAllChannels().first().isEmpty()) {
-                val starterEntities = StarterMediaCatalog.starterChannels.map { ch ->
+            val existingIds = channelDao.observeAllChannels().first().map { it.id }.toSet()
+            val missingStarterChannels = StarterMediaCatalog.starterChannels.filter { it.id !in existingIds }
+            if (missingStarterChannels.isNotEmpty()) {
+                val starterEntities = missingStarterChannels.map { ch ->
                     ChannelEntity(
                         id = ch.id,
                         playlistId = "starter",
