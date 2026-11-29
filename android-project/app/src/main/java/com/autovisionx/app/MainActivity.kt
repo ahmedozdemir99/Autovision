@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.viewinterop.AndroidView
@@ -189,7 +190,25 @@ private fun AutoVisionPhoneShell(
                                 WebView(context).apply {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
-                                    webViewClient = WebViewClient()
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView,
+                                            request: WebResourceRequest
+                                        ): Boolean {
+                                            val uri = request.url
+                                            if (uri.scheme == "https" && uri.host == "autovision-5r0.pages.dev") {
+                                                return false
+                                            }
+                                            if (uri.scheme == "https" || uri.scheme == "http") {
+                                                try {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                                } catch (_: Exception) {
+                                                    // No compatible browser installed.
+                                                }
+                                            }
+                                            return true
+                                        }
+                                    }
                                     loadUrl("https://autovision-5r0.pages.dev")
                                 }
                             },
