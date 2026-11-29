@@ -555,7 +555,7 @@ fun IptvScreen(
                 "trt spor", "aspor", "beyaz tv", "teve2", "360", "trt çocuk"
             )
             val index = familiar.indexOfFirst { known ->
-                name == known || name.startsWith("$" + "{known} ") || name.startsWith(known + " ")
+                name == known || name.startsWith(known + " ")
             }
             if (index >= 0) index else 1000
         }.thenBy { it.name }), key = { it.id }) { channel ->
