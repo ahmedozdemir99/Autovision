@@ -172,7 +172,19 @@ class MainViewModel @Inject constructor(
                         if (!response.isSuccessful) {
                             return@withContext "Liste indirilemedi (HTTP ${response.code})."
                         }
-                        val body = response.body?.string().orEmpty()
+                        val body = response.body?.charStream()?.use { reader ->
+                            val buffer = CharArray(8192)
+                            val out = StringBuilder()
+                            while (true) {
+                                val count = reader.read(buffer)
+                                if (count < 0) break
+                                if (out.length + count > 4 * 1024 * 1024) {
+                                    return@withContext "Liste 4 MB sınırını aşıyor."
+                                }
+                                out.append(buffer, 0, count)
+                            }
+                            out.toString()
+                        }.orEmpty()
                         if (body.length > 4 * 1024 * 1024) {
                             return@withContext "Liste 4 MB sınırını aşıyor."
                         }
