@@ -2,6 +2,9 @@ package com.autovisionx.app
 
 import android.content.Intent
 import android.content.Context
+import android.provider.ContactsContract
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import java.util.Locale
@@ -73,6 +76,35 @@ import com.autovisionx.app.ui.screens.RadioScreen
 import com.autovisionx.app.ui.theme.AutoVisionThemes
 import com.autovisionx.app.ui.viewmodel.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
+
+private fun openInstalledApp(context: Context, packages: List<String>): Boolean {
+    for (packageName in packages) {
+        try {
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (intent != null) { context.startActivity(intent); return true }
+        } catch (_: Exception) { }
+    }
+    return false
+}
+
+private fun findContactNumbers(context: Context, name: String): List<Pair<String, String>> {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
+    val results = mutableListOf<Pair<String, String>>()
+    val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        ContactsContract.CommonDataKinds.Phone.NUMBER)
+    context.contentResolver.query(
+        ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection,
+        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
+        arrayOf("%" + name.replace("%", "").replace("_", "") + "%"), null
+    )?.use { cursor ->
+        val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val phoneCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        while (cursor.moveToNext() && results.size < 15) {
+            results.add(cursor.getString(nameCol) to cursor.getString(phoneCol))
+        }
+    }
+    return results.distinct()
+}
 
 private fun launchYouTube(context: Context): Boolean {
     return try {
@@ -191,6 +223,8 @@ private fun AutoVisionPhoneShell(
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
     var showOtoCommands by rememberSaveable { mutableStateOf(false) }
+    var pendingContact by remember { mutableStateOf("") }
+    var contactCandidates by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var quickSection by rememberSaveable { mutableStateOf("navigation") }
     var navigationDestination by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
@@ -215,6 +249,22 @@ private fun AutoVisionPhoneShell(
             tts.speak(voiceFeedback, TextToSpeech.QUEUE_FLUSH, null, "auto-voice-feedback")
         }
     }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && pendingContact.isNotBlank()) {
+            contactCandidates = findContactNumbers(context, pendingContact)
+            voiceFeedback = if (contactCandidates.isEmpty()) "Rehberde kişi bulunamadı." else "Aranacak kişiyi seç."
+        } else voiceFeedback = "Rehber izni verilmedi."
+    }
+    fun requestCall(name: String) {
+        pendingContact = name.trim()
+        if (pendingContact.isBlank()) { voiceFeedback = "Kimi aramak istediğini söyle."; return }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        } else {
+            contactCandidates = findContactNumbers(context, pendingContact)
+            voiceFeedback = if (contactCandidates.isEmpty()) "Rehberde kişi bulunamadı." else "Aranacak kişiyi seç."
+        }
+    }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()?.trim().orEmpty()
@@ -233,6 +283,9 @@ private fun AutoVisionPhoneShell(
                     "MAPS" -> launchNavigation(context)
                     "WAZE" -> launchNavigation(context, waze = true)
                     "PAUSE" -> viewModel.togglePlayPause()
+                    "WHATSAPP" -> voiceFeedback = if (openInstalledApp(context, listOf("com.whatsapp", "com.whatsapp.w4b"))) "WhatsApp açılıyor." else "WhatsApp bulunamadı."
+                    "AUTOMUSIC" -> voiceFeedback = if (openInstalledApp(context, listOf("com.automusic", "com.automusic.app"))) "AutoMusic açılıyor." else "AutoMusic bulunamadı."
+                    "CALL" -> requestCall(command.removeSuffix("ara").trim())
                     "YOUTUBE" -> {
                         voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı."
                     }
@@ -243,10 +296,15 @@ private fun AutoVisionPhoneShell(
                         } else voiceFeedback = "Gemini yalnızca park halinde açılabilir."
                     }
                 }
-                if ((custom.action != "GEMINI" && custom.action != "YOUTUBE") || driveState == VehicleDriveState.PARKED) {
+                if (custom.action !in setOf("GEMINI", "YOUTUBE", "WHATSAPP", "AUTOMUSIC", "CALL") && driveState == VehicleDriveState.PARKED || custom.action !in setOf("GEMINI", "YOUTUBE", "WHATSAPP", "AUTOMUSIC", "CALL")) {
                     voiceFeedback = custom.reply.ifBlank { "Komut uygulandı." }
                 }
             }
+            command.endsWith(" ara", ignoreCase = true) -> requestCall(command.dropLast(4))
+            command.contains("whatsapp", ignoreCase = true) || command.contains("vatsap", ignoreCase = true) ->
+                voiceFeedback = if (openInstalledApp(context, listOf("com.whatsapp", "com.whatsapp.w4b"))) "WhatsApp açılıyor." else "WhatsApp bulunamadı."
+            command.contains("automusic", ignoreCase = true) || command.contains("oto müzik", ignoreCase = true) ->
+                voiceFeedback = if (openInstalledApp(context, listOf("com.automusic", "com.automusic.app"))) "AutoMusic açılıyor." else "AutoMusic bulunamadı."
             command.contains("trt haber", ignoreCase = true) -> {
                 selectedTab = CockpitTab.TV
                 viewModel.playChannelByVoice("TRT Haber")
@@ -303,6 +361,24 @@ private fun AutoVisionPhoneShell(
     }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    if (contactCandidates.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { contactCandidates = emptyList() },
+            title = { Text("Aranacak kişiyi doğrula") },
+            text = {
+                Column {
+                    contactCandidates.take(8).forEach { (name, phone) ->
+                        TextButton(onClick = {
+                            try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)))) }
+                            catch (_: Exception) { voiceFeedback = "Telefon uygulaması açılamadı." }
+                            contactCandidates = emptyList()
+                        }) { Text("$" + "{name} • $" + "{phone}") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { contactCandidates = emptyList() }) { Text("İptal") } }
+        )
+    }
     Scaffold(
         topBar = {
             CockpitTopBar(
@@ -315,7 +391,7 @@ private fun AutoVisionPhoneShell(
         bottomBar = {
             if (!isLandscape) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (selectedTab == CockpitTab.HOME && !showWebFeatures) {
+                    if (selectedTab == CockpitTab.HOME && !showWebFeatures && showQuickActions) {
                         val context = LocalContext.current
                         Column(
                             modifier = Modifier.fillMaxWidth()
@@ -324,7 +400,7 @@ private fun AutoVisionPhoneShell(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Button(onClick = { showQuickActions = !showQuickActions }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF51417D), contentColor = Color.White)) {
-                                Text(if (showQuickActions) "Oto araçlarını gizle" else "Oto • Araçları aç")
+                                Text("Araçları gizle")
                             }
                             if (showQuickActions) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -360,19 +436,6 @@ private fun AutoVisionPhoneShell(
                                 if (quickSection == "help") {
                                     Text("Oto, navigasyon aç • Oto, radyo TRT FM • Oto, TRT Haber aç • Oto, duraklat", color = Color.White, style = MaterialTheme.typography.bodySmall)
                                 }
-                                Button(
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B)),
-                                    onClick = {
-                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Oto, komutunu söyle")
-                                        }
-                                        try { voiceLauncher.launch(intent) }
-                                        catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Oto — Konuş") }
                                 Text(voiceFeedback, style = MaterialTheme.typography.bodySmall, color = Color.White)
                             }
                         }
@@ -483,6 +546,10 @@ private fun AutoVisionPhoneShell(
                                 onClick = { voiceFeedback = if (driveState == VehicleDriveState.PARKED && launchYouTube(context)) "YouTube açılıyor." else "YouTube yalnızca park halinde açılabilir veya uygulama bulunamadı." },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                             ) { Text("▶ YouTube") }
+                            OutlinedButton(
+                                onClick = { showQuickActions = !showQuickActions },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                            ) { Text(if (showQuickActions) "Araçları gizle" else "Harita • Medya • Araçlar") }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 content(selectedTab) { selectedTab = it }
                             }
