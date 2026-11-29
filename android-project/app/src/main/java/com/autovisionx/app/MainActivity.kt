@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
             val obd by viewModel.obdSnapshot.collectAsStateWithLifecycle()
             val channels by viewModel.channels.collectAsStateWithLifecycle()
             val playback by viewModel.playbackState.collectAsStateWithLifecycle()
+            val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
             val importStatus by viewModel.importStatus.collectAsStateWithLifecycle()
 
             MaterialTheme(colorScheme = AutoVisionThemes.colorSchemeFor(prefs.themeId, prefs.isDarkTheme)) {
@@ -142,7 +143,7 @@ class MainActivity : ComponentActivity() {
                                 onConfirmPark = { viewModel.setManualParkConfirmed(true) }
                             )
                             CockpitTab.RADIO -> RadioScreen(
-                                stations = viewModel.radioStations,
+                                stations = radioStations,
                                 playback = playback,
                                 bufferSeconds = prefs.bufferSeconds,
                                 onPlayStation = viewModel::playRadioStation,
