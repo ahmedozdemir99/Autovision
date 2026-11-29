@@ -42,14 +42,33 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Run Unit Tests (testDebugUnitTest)
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+      - name: Run all verification tasks and collect failures
+        id: verify
+        run: |
+          set +e
+          gradle testDebugUnitTest assembleDebug lintDebug --continue --no-daemon --console=plain > ci-gradle.log 2>&1
+          code=$?
+          cat ci-gradle.log
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
 
-      - name: Build Debug APK (assembleDebug)
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Upload complete Gradle and test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-diagnostics
+          path: |
+            android-project/ci-gradle.log
+            android-project/app/build/reports/tests/**
+            android-project/app/build/test-results/**
+            android-project/app/build/reports/lint-results-debug*
+          if-no-files-found: ignore
 
-      - name: Android lint
-        run: gradle lintDebug --no-daemon --stacktrace
+      - name: Verify all checks passed
+        if: steps.verify.outputs.exit_code != '0'
+        run: |
+          echo "::error::Android tests, build or lint failed. Download Android-diagnostics artifact."
+          exit 1
 
       - name: Prepare AutoVisionX-debug.apk artifact
         run: |
