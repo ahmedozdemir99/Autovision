@@ -1,6 +1,9 @@
 package com.autovisionx.app
 
 import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -137,6 +140,40 @@ private fun AutoVisionPhoneShell(
     var selectedTab by rememberSaveable { mutableStateOf(CockpitTab.HOME) }
     var showWebFeatures by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showWebFeatures) { showWebFeatures = false }
+    val context = LocalContext.current
+    var voiceFeedback by rememberSaveable { mutableStateOf("Auto, komutunu söyle") }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()?.trim().orEmpty()
+        val command = spoken.removePrefix("Auto").removePrefix("auto").trim().trimStart(',', '!')
+        when {
+            spoken.isBlank() -> voiceFeedback = "Ses algılanamadı."
+            !spoken.startsWith("auto", ignoreCase = true) -> voiceFeedback = "Önce Auto de."
+            command.isBlank() -> voiceFeedback = "Dinliyorum."
+            command.contains("radyo", ignoreCase = true) -> {
+                selectedTab = CockpitTab.RADIO
+                voiceFeedback = "Radyo ekranı açıldı."
+            }
+            command.contains("televizyon", ignoreCase = true) ||
+                command.contains("trt", ignoreCase = true) -> {
+                selectedTab = CockpitTab.TV
+                voiceFeedback = "TV ekranı açıldı; kanalı listeden seç."
+            }
+            command.contains("gemini", ignoreCase = true) ||
+                command.contains("yapay zeka", ignoreCase = true) -> {
+                if (driveState == VehicleDriveState.PARKED) {
+                    selectedTab = CockpitTab.HOME
+                    showWebFeatures = true
+                    voiceFeedback = "Gemini ekranı açıldı."
+                } else voiceFeedback = "Gemini ekranı park halinde kullanılabilir."
+            }
+            command.contains("duraklat", ignoreCase = true) -> {
+                viewModel.togglePlayPause()
+                voiceFeedback = "Oynatma kontrolü uygulandı."
+            }
+            else -> voiceFeedback = "Bu komut henüz desteklenmiyor."
+        }
+    }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
@@ -226,6 +263,19 @@ private fun AutoVisionPhoneShell(
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Auto, komutunu söyle")
+                                    }
+                                    try { voiceLauncher.launch(intent) }
+                                    catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Auto — Sesli komut") }
+                            Text(voiceFeedback, style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
