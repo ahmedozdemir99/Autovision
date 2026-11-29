@@ -25,7 +25,7 @@ import org.json.JSONObject
 data class OtoCommand(val phrase: String, val action: String, val reply: String, val enabled: Boolean = true)
 
 object OtoCommands {
-    val actions = listOf("RADIO" to "Radyo", "TV" to "Canlı TV", "TRT" to "TRT Haber", "MAPS" to "Harita", "WAZE" to "Waze", "PAUSE" to "Oynat / duraklat", "GEMINI" to "Gemini (tarayıcı)", "YOUTUBE" to "YouTube")
+    val actions = listOf("RADIO" to "Radyo", "TV" to "Canlı TV", "TRT" to "TRT Haber", "MAPS" to "Harita", "WAZE" to "Waze", "PAUSE" to "Oynat / duraklat", "GEMINI" to "Gemini (tarayıcı)", "YOUTUBE" to "YouTube", "WHATSAPP" to "WhatsApp", "AUTOMUSIC" to "AutoMusic", "CALL" to "Rehberden ara")
     private val defaults = listOf(
         OtoCommand("radyoyu aç", "RADIO", "Radyoyu açıyorum."),
         OtoCommand("radyo aç", "RADIO", "Radyoyu açıyorum."),
@@ -36,7 +36,9 @@ object OtoCommands {
         OtoCommand("duraklat", "PAUSE", "Oynatmayı kontrol ediyorum."),
         OtoCommand("gemini aç", "GEMINI", "Gemini tarayıcıda açılıyor."),
         OtoCommand("youtube aç", "YOUTUBE", "YouTube açılıyor."),
-        OtoCommand("youtube\'u aç", "YOUTUBE", "YouTube açılıyor.")
+        OtoCommand("youtube\'u aç", "YOUTUBE", "YouTube açılıyor."),
+        OtoCommand("whatsapp aç", "WHATSAPP", "WhatsApp açılıyor."),
+        OtoCommand("automusic aç", "AUTOMUSIC", "AutoMusic açılıyor.")
     )
     fun load(context: Context): List<OtoCommand> = try {
         val raw = context.getSharedPreferences("oto_commands", Context.MODE_PRIVATE).getString("items", null)
@@ -46,7 +48,7 @@ object OtoCommands {
                 val o = array.getJSONObject(i)
                 OtoCommand(o.getString("phrase"), o.getString("action"), o.optString("reply"), o.optBoolean("enabled", true))
             }
-            saved + defaults.filter { default -> default.action == "YOUTUBE" && saved.none { it.phrase == default.phrase } }
+            saved + defaults.filter { default -> default.action in setOf("YOUTUBE", "WHATSAPP", "AUTOMUSIC") && saved.none { it.phrase == default.phrase } }
         }
     } catch (_: Exception) { defaults }
     fun save(context: Context, commands: List<OtoCommand>) {
@@ -67,10 +69,10 @@ object OtoCommands {
 
 @Composable
 fun OtoRobot(modifier: Modifier = Modifier, speaking: Boolean, onSpeak: () -> Unit, onCommands: () -> Unit) {
-    Column(modifier = modifier.fillMaxWidth().background(Color(0xFF211B38), RoundedCornerShape(22.dp)).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = modifier.fillMaxWidth().background(Color(0xFF211B38), RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("OTO • Sesli Yardımcı", color = Color.White, fontWeight = FontWeight.Bold)
-        Canvas(Modifier.size(width = 160.dp, height = 132.dp)) {
+        Canvas(Modifier.size(width = 110.dp, height = 86.dp)) {
             val cyan = Color(0xFF18C9E3)
             drawRoundRect(color = Color(0xFF51417D), topLeft = Offset(size.width * .1f, size.height * .13f),
                 size = androidx.compose.ui.geometry.Size(size.width * .8f, size.height * .72f),
@@ -94,7 +96,7 @@ fun OtoRobot(modifier: Modifier = Modifier, speaking: Boolean, onSpeak: () -> Un
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B))) {
             Text("🎙 Oto ile Konuş")
         }
-        OutlinedButton(onClick = onCommands, modifier = Modifier.fillMaxWidth()) { Text("⚙ Sesli Komutlarımı Düzenle", color = Color.White) }
+        OutlinedButton(onClick = onCommands, modifier = Modifier.fillMaxWidth()) { Text("⚙ Komutları Düzenle", color = Color.White) }
     }
 }
 
