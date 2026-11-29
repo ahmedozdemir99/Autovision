@@ -12,10 +12,68 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.content.Intent
+import android.widget.ImageView
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Message
+import androidx.compose.material3.Icon
 
 private val cockpitBg = Color(0xFF0B111C)
 private val cockpitCard = Color(0xFF1A2638)
 private val cockpitCyan = Color(0xFF42CFFF)
+
+@Composable
+private fun RealAppIcon(title: String, fallback: String, tint: Color) {
+    val context = LocalContext.current
+    val pm = context.packageManager
+    val packages = when (title) {
+        "YouTube" -> listOf("com.google.android.youtube")
+        "WhatsApp" -> listOf("com.whatsapp", "com.whatsapp.w4b")
+        "Arama" -> listOf("com.google.android.dialer", "com.android.contacts", "com.miui.dialer")
+        "AutoMusic" -> listOf("com.automusic", "com.automusic.app")
+        else -> emptyList()
+    }
+    val drawable = androidx.compose.runtime.remember(title) {
+        packages.firstNotNullOfOrNull { pkg ->
+            try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null }
+        } ?: if (title == "AutoMusic") {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launcher, 0).firstNotNullOfOrNull { info ->
+                val label = info.loadLabel(pm).toString().lowercase(java.util.Locale.ROOT).replace(" ", "")
+                if (label.contains("automusic")) try { info.loadIcon(pm) } catch (_: Exception) { null }
+                else null
+            }
+        } else null
+    }
+    if (drawable != null) {
+        AndroidView(
+            factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+            update = { it.setImageDrawable(drawable) },
+            modifier = Modifier.size(44.dp)
+        )
+    } else {
+        val vector = when (title) {
+            "YouTube" -> Icons.Rounded.PlayArrow
+            "WhatsApp" -> Icons.Rounded.Message
+            "Arama" -> Icons.Rounded.Phone
+            "Canlı TV" -> Icons.Rounded.LiveTv
+            "Radyo" -> Icons.Rounded.Radio
+            "Araç" -> Icons.Rounded.DirectionsCar
+            else -> Icons.Rounded.MusicNote
+        }
+        Box(Modifier.size(44.dp).background(tint, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(vector, contentDescription = title, tint = Color.White, modifier = Modifier.size(30.dp))
+        }
+    }
+}
 
 @Composable
 private fun CockpitAction(title: String, subtitle: String, symbol: String, color: Color,
@@ -24,9 +82,7 @@ private fun CockpitAction(title: String, subtitle: String, symbol: String, color
         colors = CardDefaults.cardColors(containerColor = cockpitCard),
         shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(44.dp).background(color, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Text(symbol, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+            RealAppIcon(title, symbol, color)
             Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
             Text(subtitle, color = Color(0xFFAFBFD0), style = MaterialTheme.typography.bodySmall)
         }
