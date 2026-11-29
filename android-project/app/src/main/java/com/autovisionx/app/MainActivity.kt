@@ -35,7 +35,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -276,16 +280,17 @@ private fun AutoVisionPhoneShell(
                         val context = LocalContext.current
                         Column(
                             modifier = Modifier.fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(8.dp),
+                                .background(Color(0xFF211B38), RoundedCornerShape(18.dp))
+                                .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            OutlinedButton(onClick = { showQuickActions = !showQuickActions }, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (showQuickActions) "Araçları gizle" else "Auto • Navigasyon • Gemini")
+                            Button(onClick = { showQuickActions = !showQuickActions }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF51417D), contentColor = Color.White)) {
+                                Text(if (showQuickActions) "Auto araçlarını gizle" else "Auto Asistan • Araçları aç")
                             }
                             if (showQuickActions) {
                             OutlinedTextField(value = navigationDestination, onValueChange = { navigationDestination = it }, label = { Text("Nereye gidelim?") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedButton(
+                            Button(
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF18C9E3), contentColor = Color(0xFF08131B)),
                                 onClick = {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -296,7 +301,7 @@ private fun AutoVisionPhoneShell(
                                     catch (_: Exception) { voiceFeedback = "Ses tanıma kullanılamıyor." }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Auto — Sesli komut") }
+                            ) { Text("Auto — Konuş") }
                             Text(voiceFeedback, style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
