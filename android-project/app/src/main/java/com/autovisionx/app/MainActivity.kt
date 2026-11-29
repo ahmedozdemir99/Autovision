@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -188,7 +187,7 @@ private fun AutoVisionPhoneShell(
                         ) {
                             OutlinedButton(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="))
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps"))
                                         .setPackage("com.google.android.apps.maps")
                                     try { context.startActivity(intent) } catch (_: Exception) {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps")))
