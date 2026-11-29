@@ -57,7 +57,7 @@ private fun RealAppIcon(title: String, fallback: String, tint: Color) {
         AndroidView(
             factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
             update = { it.setImageDrawable(drawable) },
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(38.dp)
         )
     } else {
         val vector = when (title) {
@@ -70,7 +70,7 @@ private fun RealAppIcon(title: String, fallback: String, tint: Color) {
             else -> Icons.Rounded.MusicNote
         }
         Box(Modifier.size(44.dp).background(tint, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(vector, contentDescription = title, tint = Color.White, modifier = Modifier.size(30.dp))
+            Icon(vector, contentDescription = title, tint = Color.White, modifier = Modifier.size(25.dp))
         }
     }
 }
@@ -80,11 +80,10 @@ private fun CockpitAction(title: String, subtitle: String, symbol: String, color
                           modifier: Modifier = Modifier, onClick: () -> Unit) {
     Card(modifier = modifier.clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = cockpitCard),
-        shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             RealAppIcon(title, symbol, color)
-            Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, color = Color(0xFFAFBFD0), style = MaterialTheme.typography.bodySmall)
+            Text(title, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -109,19 +108,12 @@ fun ModernCockpitHome(
         val wide = maxWidth >= 650.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("AUTOVISION X", color = cockpitCyan, style = MaterialTheme.typography.titleLarge)
-                    Text(if (parked) "● PARK MODU" else "● PARK ONAYI BEKLENİYOR",
-                        color = if (parked) cockpitCyan else Color(0xFFF0B34F))
-                }
-            }
-            item {
                 if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CockpitHeaderPanel("NAVİGASYON", "Haritayı aç", "⌖", Modifier.weight(1.6f), onNavigation)
                         CockpitHeaderPanel("ŞİMDİ ÇALIYOR", playing ?: "Müzik merkezi", "♫", Modifier.weight(1f), onPlayPause)
                     }
@@ -134,27 +126,27 @@ fun ModernCockpitHome(
             }
             item {
                 if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CockpitAction("YouTube", "Video merkezi", "▶", Color(0xFFF04455), Modifier.weight(1f), onYouTube)
                         CockpitAction("Canlı TV", "IPTV · M3U", "▣", Color(0xFF8761E8), Modifier.weight(1f), onTv)
                         CockpitAction("Radyo", "İnternet radyosu", "◉", Color(0xFF20B79B), Modifier.weight(1f), onRadio)
                         CockpitAction("Araç", "OBD-II", "◷", Color(0xFFF3AD46), Modifier.weight(1f), onObd)
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CockpitAction("YouTube", "Video", "▶", Color(0xFFF04455), Modifier.weight(1f), onYouTube)
                         CockpitAction("Canlı TV", "IPTV", "▣", Color(0xFF8761E8), Modifier.weight(1f), onTv)
                     }
                 }
             }
             if (!wide) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CockpitAction("Radyo", "İnternet", "◉", Color(0xFF20B79B), Modifier.weight(1f), onRadio)
                     CockpitAction("Araç", "OBD-II", "◷", Color(0xFFF3AD46), Modifier.weight(1f), onObd)
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CockpitAction("WhatsApp", "Mesajlar", "✉", Color(0xFF22B96C), Modifier.weight(1f), onWhatsApp)
                     CockpitAction("Arama", "Telefon rehberi", "☎", Color(0xFF388FE8), Modifier.weight(1f), onCall)
                     if (wide) CockpitAction("AutoMusic", "Müzik uygulaması", "♫", Color(0xFF7358D9), Modifier.weight(1f), onAutoMusic)
@@ -166,17 +158,13 @@ fun ModernCockpitHome(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = cockpitCard)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("OTO • SESLİ YARDIMCI", color = cockpitCyan, fontWeight = FontWeight.Bold)
+                        Text("OTO", color = cockpitCyan, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onSpeak, modifier = Modifier.weight(1f)) { Text("🎙 Oto ile Konuş") }
+                            Button(onClick = onSpeak, modifier = Modifier.weight(1f)) { Text("🎙 Konuş") }
                             OutlinedButton(onClick = onCommands, modifier = Modifier.weight(1f)) { Text("Komutlar") }
                         }
                     }
                 }
-            }
-            item {
-                Text("Opel Astra K   •   " + if (parked) "PARK MODU" else "Video için park onayı gerekli",
-                    color = Color(0xFFAFBFD0), modifier = Modifier.padding(8.dp))
             }
         }
     }
@@ -184,13 +172,13 @@ fun ModernCockpitHome(
 
 @Composable
 private fun CockpitHeaderPanel(title: String, subtitle: String, symbol: String, modifier: Modifier, onClick: () -> Unit) {
-    Card(modifier = modifier.height(140.dp).clickable(onClick = onClick),
+    Card(modifier = modifier.height(86.dp).clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = cockpitCard), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = cockpitCyan, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(title, color = cockpitCyan, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(symbol, color = cockpitCyan, style = MaterialTheme.typography.headlineLarge)
-                Text(subtitle, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(symbol, color = cockpitCyan, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, color = Color.White, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
