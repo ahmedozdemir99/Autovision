@@ -42,7 +42,7 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Configure optional persistent APK signing
+      - name: Require persistent APK signing
         env:
           KEYSTORE_BASE64: ${{ secrets.AUTOVISION_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.AUTOVISION_KEYSTORE_PASSWORD }}
@@ -57,7 +57,8 @@ jobs:
             echo "AUTOVISION_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Persistent signing configured"
           else
-            echo "::warning::No persistent signing secrets. Debug APK signatures may differ between runners."
+            echo "::error::Persistent signing secrets missing. Configure AUTOVISION_KEYSTORE_BASE64, AUTOVISION_KEYSTORE_PASSWORD, AUTOVISION_KEY_ALIAS, AUTOVISION_KEY_PASSWORD in repository Actions secrets."
+            exit 1
           fi
 
       - name: Run all verification tasks and collect failures
