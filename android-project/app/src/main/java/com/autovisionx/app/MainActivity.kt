@@ -150,14 +150,25 @@ private fun AutoVisionPhoneShell(
             spoken.isBlank() -> voiceFeedback = "Ses algılanamadı."
             !spoken.startsWith("auto", ignoreCase = true) -> voiceFeedback = "Önce Auto de."
             command.isBlank() -> voiceFeedback = "Dinliyorum."
+            command.contains("trt haber", ignoreCase = true) -> {
+                selectedTab = CockpitTab.TV
+                viewModel.playChannelByVoice("TRT Haber")
+                voiceFeedback = "TRT Haber oynatılmaya çalışılıyor (park halinde)."
+            }
             command.contains("radyo", ignoreCase = true) -> {
                 selectedTab = CockpitTab.RADIO
-                voiceFeedback = "Radyo ekranı açıldı."
+                val stationName = command.substringAfter("radyo", "").trim()
+                    .removePrefix("yu").removePrefix("yu ").trim()
+                if (stationName.isNotBlank() && stationName != "aç" && stationName != "açık") {
+                    val cleaned = stationName.removeSuffix("aç").trim()
+                    if (cleaned.isNotBlank()) viewModel.playRadioByVoice(cleaned)
+                }
+                voiceFeedback = "Radyo komutu alındı."
             }
             command.contains("televizyon", ignoreCase = true) ||
-                command.contains("trt", ignoreCase = true) -> {
+                command.contains("tv", ignoreCase = true) -> {
                 selectedTab = CockpitTab.TV
-                voiceFeedback = "TV ekranı açıldı; kanalı listeden seç."
+                voiceFeedback = "TV ekranı açıldı."
             }
             command.contains("gemini", ignoreCase = true) ||
                 command.contains("yapay zeka", ignoreCase = true) -> {
