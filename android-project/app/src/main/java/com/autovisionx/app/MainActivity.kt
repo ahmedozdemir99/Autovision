@@ -297,19 +297,14 @@ private fun AutoVisionPhoneShell(
                 } else voiceFeedback = "Kanalı açmak için önce park onayı gerekli."
             }
             command.contains("hatim", ignoreCase = true) || command.contains("hatme", ignoreCase = true) -> {
-                val opened = openInstalledApp(context, listOf("com.automusic", "com.automusic.app"))
                 val resume = listOf("devam", "sürdür", "kaldığım", "kaldığın").any { command.contains(it, ignoreCase = true) }
-                if (opened && resume) {
-                    try {
-                        val audio = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-                        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-                    } catch (_: Exception) { }
-                }
-                voiceFeedback = when {
-                    !opened -> "AutoMusic bulunamadı."
-                    resume -> "AutoMusic açıldı, oynatmaya devam etmesi istendi. Hatim bölümüne otomatik geçiş henüz desteklenmiyor."
-                    else -> "AutoMusic açıldı. Hatim bölümüne otomatik geçiş henüz desteklenmiyor."
+                val action = if (resume) "hatim_resume" else "hatim_open"
+                val url = "https://automusic-pro.ai.studio/?avx=$action"
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    voiceFeedback = if (resume) "AutoMusic Pro'da hatme devam ediliyor. Ses başlamazsa oynat düğmesine dokun." else "AutoMusic Pro Hatim bölümü açılıyor."
+                } catch (_: Exception) {
+                    voiceFeedback = "AutoMusic Pro bağlantısı açılamadı."
                 }
             }
             command.contains("automusic", ignoreCase = true) || command.contains("oto müzik", ignoreCase = true) -> {
