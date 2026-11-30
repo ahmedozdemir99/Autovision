@@ -288,6 +288,28 @@ private fun AutoVisionPhoneShell(
             spoken.isBlank() -> voiceFeedback = "Ses algılanamadı."
             !spoken.startsWith("oto", ignoreCase = true) && !spoken.startsWith("auto", ignoreCase = true) -> voiceFeedback = "Önce Oto de."
             command.isBlank() -> voiceFeedback = "Dinliyorum."
+            Regex("(?i)(?:atv|kanal d|show tv|star tv|now tv|tv8|trt 1|trt haber|kanal 7|halk tv|habertürk|cnn türk|ntv|teve2|a haber|beyaz tv)").find(command) != null -> {
+                val channel = Regex("(?i)(?:atv|kanal d|show tv|star tv|now tv|tv8|trt 1|trt haber|kanal 7|halk tv|habertürk|cnn türk|ntv|teve2|a haber|beyaz tv)").find(command)!!.value
+                selectedTab = CockpitTab.TV
+                if (driveState == VehicleDriveState.PARKED) {
+                    viewModel.playChannelByVoice(channel)
+                    voiceFeedback = "$channel kanalı aranıyor."
+                } else voiceFeedback = "Kanalı açmak için önce park onayı gerekli."
+            }
+            command.contains("automusic", ignoreCase = true) || command.contains("oto müzik", ignoreCase = true) -> {
+                val opened = openInstalledApp(context, listOf("com.automusic", "com.automusic.app"))
+                if (opened) {
+                    val resume = listOf("devam", "sürdür", "oynat", "çal").any { command.contains(it, ignoreCase = true) }
+                    if (resume) {
+                        try {
+                            val audio = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                            audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                            audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                        } catch (_: Exception) { }
+                    }
+                    voiceFeedback = if (resume) "AutoMusic açıldı; oynatmaya devam etmesi istendi." else "AutoMusic açılıyor."
+                } else voiceFeedback = "AutoMusic bulunamadı."
+            }
             OtoCommands.match(context, command) != null -> {
                 val custom = OtoCommands.match(context, command)!!
                 when (custom.action) {
