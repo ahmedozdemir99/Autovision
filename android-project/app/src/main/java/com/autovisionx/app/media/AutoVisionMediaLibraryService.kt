@@ -1,8 +1,6 @@
 package com.autovisionx.app.media
 
-import android.content.ContentUris
 import android.net.Uri
-import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -11,6 +9,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
+import androidx.media3.common.util.UnstableApi
 import com.autovisionx.app.core.model.StarterMediaCatalog
 import com.autovisionx.app.data.local.ChannelDao
 import com.google.common.collect.ImmutableList
@@ -33,6 +33,7 @@ import javax.inject.Inject
  * Android Auto üzerinde yalnızca ses (radyo / favori ses akışları / yerel müzik) taraması ve kontrolü sunar.
  */
 @AndroidEntryPoint
+@androidx.annotation.OptIn(UnstableApi::class)
 class AutoVisionMediaLibraryService : MediaLibraryService() {
 
     @Inject
@@ -92,8 +93,18 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                 }
 
                 "local_music_root" -> serviceScope.future {
-                    val songs = localMusicItems()
-                    LibraryResult.ofItemList(pageItems(songs, page, pageSize), params)
+                    try {
+                        if (!PhoneMusicLibrary.hasPermission(this@AutoVisionMediaLibraryService)) {
+                            throw SecurityException()
+                        }
+                        val songs = readLocalMusicItems()
+                        LibraryResult.ofItemList(pageItems(songs, page, pageSize), params)
+                    } catch (_: SecurityException) {
+                        LibraryResult.ofError(SessionError(
+                            SessionError.ERROR_PERMISSION_DENIED,
+                            "Telefonda AutoVision X → Bağlantı → Müzik erişimi ver."
+                        ))
+                    }
                 }
 
                 else -> Futures.immediateFuture(
@@ -185,32 +196,15 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
             }
     }
 
-    private fun localMusicItems(id: Long? = null): List<MediaItem> {
-        val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val idColumn = MediaStore.Audio.Media._ID
-        val titleColumn = MediaStore.Audio.Media.TITLE
-        val artistColumn = MediaStore.Audio.Media.ARTIST
-        val projection = arrayOf(idColumn, titleColumn, artistColumn)
-        val selection = if (id == null) "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-            else "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND $idColumn = ?"
-        return try {
-            contentResolver.query(audio, projection, selection, id?.let { arrayOf(it.toString()) }, "$titleColumn ASC")
-                ?.use { cursor ->
-                    buildList {
-                        while (cursor.moveToNext()) {
-                            val songId = cursor.getLong(0)
-                            add(playableItem(
-                                "music:$songId",
-                                cursor.getString(1).orEmpty().ifBlank { "İsimsiz kayıt" },
-                                cursor.getString(2).orEmpty(),
-                                ContentUris.withAppendedId(audio, songId)
-                            ))
-                        }
-                    }
-                }.orEmpty()
-        } catch (_: SecurityException) {
-            emptyList()
+    private fun readLocalMusicItems(id: Long? = null): List<MediaItem> =
+        PhoneMusicLibrary.tracks(this, id).map { track ->
+            playableItem("music:${track.id}", track.title, track.artist, track.uri)
         }
+
+    private fun localMusicItems(id: Long? = null): List<MediaItem> = try {
+        if (PhoneMusicLibrary.hasPermission(this)) readLocalMusicItems(id) else emptyList()
+    } catch (_: SecurityException) {
+        emptyList()
     }
 
     private fun playableItem(id: String, title: String, artist: String, uri: Uri): MediaItem {

@@ -1,12 +1,8 @@
 package com.autovisionx.app.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,8 +77,12 @@ import com.autovisionx.app.core.model.RadioStation
 import com.autovisionx.app.core.model.VehicleDriveState
 import com.autovisionx.app.data.local.ChannelEntity
 import com.autovisionx.app.data.preferences.UserPreferences
+import com.autovisionx.app.media.PhoneMusicLibrary
 import com.autovisionx.app.media.PlaybackEngine
 import com.autovisionx.app.ui.theme.AutoVisionThemes
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.VLCVideoLayout
 
 enum class CockpitTab(val label: String, val icon: ImageVector) {
@@ -767,13 +767,29 @@ private fun ObdMetricCard(label: String, value: String, modifier: Modifier = Mod
 @Composable
 fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
     val context = LocalContext.current
-    val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-    var canReadMusic by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
-    }
+    var canReadMusic by remember { mutableStateOf(PhoneMusicLibrary.hasPermission(context)) }
+    var musicCount by remember { mutableStateOf<Int?>(null) }
+    var refreshCount by remember { mutableStateOf(0) }
     val requestMusicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         canReadMusic = it
+        refreshCount++
+    }
+    LifecycleResumeEffect(context) {
+        canReadMusic = PhoneMusicLibrary.hasPermission(context)
+        refreshCount++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(canReadMusic, refreshCount) {
+        musicCount = null
+        if (canReadMusic) {
+            musicCount = withContext(Dispatchers.IO) {
+                try {
+                    PhoneMusicLibrary.tracks(context).size
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+        }
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -785,10 +801,17 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Android Auto · Telefon Müziği", fontWeight = FontWeight.SemiBold)
                     if (canReadMusic) {
-                        Text("Telefonun müzik arşivine erişim açık.")
+                        val count = musicCount
+                        if (count == 0) {
+                            Text("Telefonda erişilebilir ses dosyası bulunamadı. AutoMusic Pro kayıtlarını uygulamadan dışa aktarıp telefonun Müzik (Music) klasörüne kaydedin.")
+                        } else if (count != null) {
+                            Text("Araç ekranında listelenebilecek $count ses dosyası var.")
+                        } else {
+                            Text("Telefonun ses dosyaları kontrol ediliyor…")
+                        }
                     } else {
                         Text("Araç ekranında telefondaki müzikleri listelemek için ses dosyalarına erişim verin.")
-                        OutlinedButton(onClick = { requestMusicPermission.launch(audioPermission) }) {
+                        OutlinedButton(onClick = { requestMusicPermission.launch(PhoneMusicLibrary.permission) }) {
                             Text("Müzik erişimi ver")
                         }
                     }
