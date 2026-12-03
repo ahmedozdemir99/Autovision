@@ -1,6 +1,12 @@
 package com.autovisionx.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.view.WindowManager
 import androidx.compose.ui.window.DialogWindowProvider
@@ -759,11 +766,35 @@ private fun ObdMetricCard(label: String, value: String, modifier: Modifier = Mod
 
 @Composable
 fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
+    val context = LocalContext.current
+    val audioPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+    var canReadMusic by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
+    }
+    val requestMusicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        canReadMusic = it
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Android Auto · Telefon Müziği", fontWeight = FontWeight.SemiBold)
+                    if (canReadMusic) {
+                        Text("Telefonun müzik arşivine erişim açık.")
+                    } else {
+                        Text("Araç ekranında telefondaki müzikleri listelemek için ses dosyalarına erişim verin.")
+                        OutlinedButton(onClick = { requestMusicPermission.launch(audioPermission) }) {
+                            Text("Müzik erişimi ver")
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
