@@ -23,6 +23,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.withContext
+import java.text.Normalizer
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -79,40 +82,48 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                     )
                 }
 
-                "radio_root" -> {
-                    val stations = StarterMediaCatalog.starterRadioStations.map { station ->
-                        MediaItem.Builder()
-                            .setMediaId("radio:${station.id}")
-                            .setUri(Uri.parse(station.streamUrl))
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(station.name)
-                                    .setSubtitle(station.genre)
-                                    .setIsBrowsable(false)
-                                    .setIsPlayable(true)
-                                    .build()
-                            )
-                            .build()
-                    }
-                    Futures.immediateFuture(
-                        LibraryResult.ofItemList(ImmutableList.copyOf(stations), params)
-                    )
-                }
+                "radio_root" -> Futures.immediateFuture(
+                    LibraryResult.ofItemList(pageItems(radioItems(), page, pageSize), params)
+                )
 
                 "favorites_root" -> serviceScope.future {
                     val channels = favoriteAudioItems()
-                    LibraryResult.ofItemList(ImmutableList.copyOf(channels), params)
+                    LibraryResult.ofItemList(pageItems(channels, page, pageSize), params)
                 }
 
                 "local_music_root" -> serviceScope.future {
                     val songs = localMusicItems()
-                    LibraryResult.ofItemList(ImmutableList.copyOf(songs), params)
+                    LibraryResult.ofItemList(pageItems(songs, page, pageSize), params)
                 }
 
                 else -> Futures.immediateFuture(
                     LibraryResult.ofItemList(ImmutableList.of(), params)
                 )
             }
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> = serviceScope.future {
+            val matches = searchAudio(query)
+            withContext(Dispatchers.Main.immediate) {
+                session.notifySearchResultChanged(browser, query, matches.size, params)
+            }
+            LibraryResult.ofVoid(params)
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = serviceScope.future {
+            LibraryResult.ofItemList(pageItems(searchAudio(query), page, pageSize), params)
         }
 
         override fun onAddMediaItems(
@@ -125,19 +136,42 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                     favoriteAudioItems().associateBy { it.mediaId }
                 } else emptyMap()
                 mediaItems.mapNotNull { item ->
+                    val searchQuery = item.requestMetadata.searchQuery
                     when {
+                        searchQuery != null -> searchAudio(searchQuery).firstOrNull()
                         item.mediaId.startsWith("channel:") -> favorites[item.mediaId]
                         item.mediaId.startsWith("music:") -> item.mediaId.substringAfter(':')
                             .toLongOrNull()?.let { localMusicItems(it).firstOrNull() }
-                        else -> StarterMediaCatalog.starterRadioStations.firstOrNull {
-                            "radio:${it.id}" == item.mediaId
-                        }?.let { station ->
-                            playableItem(item.mediaId, station.name, station.genre, Uri.parse(station.streamUrl))
-                        }
+                        else -> radioItems().firstOrNull { it.mediaId == item.mediaId }
                     }
                 }.toMutableList()
             }
         }
+    }
+
+    private fun radioItems(): List<MediaItem> = StarterMediaCatalog.starterRadioStations.map { station ->
+        playableItem("radio:${station.id}", station.name, station.genre, Uri.parse(station.streamUrl))
+    }
+
+    private suspend fun searchAudio(query: String): List<MediaItem> {
+        val words = searchableText(query).split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        val items = radioItems() + favoriteAudioItems() + localMusicItems()
+        return items.filter { item ->
+            val metadata = item.mediaMetadata
+            val text = searchableText("${metadata.title ?: ""} ${metadata.artist ?: ""}")
+            words.all { word -> word in text }
+        }
+    }
+
+    private fun searchableText(text: CharSequence): String = Normalizer.normalize(
+        text.toString().lowercase(Locale.forLanguageTag("tr")).replace('ı', 'i'),
+        Normalizer.Form.NFD
+    ).replace(Regex("""\p{M}+"""), "").trim()
+
+    private fun pageItems(items: List<MediaItem>, page: Int, pageSize: Int): ImmutableList<MediaItem> {
+        val from = (page.toLong() * pageSize).coerceIn(0, items.size.toLong()).toInt()
+        val to = (from.toLong() + pageSize).coerceIn(from.toLong(), items.size.toLong()).toInt()
+        return ImmutableList.copyOf(items.subList(from, to))
     }
 
     private suspend fun favoriteAudioItems(): List<MediaItem> {
