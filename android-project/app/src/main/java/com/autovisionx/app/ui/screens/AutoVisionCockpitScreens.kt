@@ -845,7 +845,7 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                     )
                     Text(
                         "Not: Android Auto, telefondaki özel gösterge panelini birebir yansıtmaz. " +
-                        "YouTube ve canlı TV, araç ekranında sunulmaz.",
+                        "Araç ekranındaki Canlı TV · Ses bölümü kanalları ses olarak çalar. YouTube video telefonda açılır.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -859,7 +859,7 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                     Text(
                         text = "• Ses & Radyo: AutoVisionMediaLibraryService üzerinden gerçek Android Auto uyumludur.\n" +
                             "• Araç Şablonları: AutoVisionCarAppService (Car App Library) yalnızca desteklenen listeleri sunar.\n" +
-                            "• Video & Canlı TV: Android Auto standartları gereği araç ekranında yansıtılmaz; yalnızca telefon üzerinde park doğrulanmışsa (${driveState.name}) açılır.\n" +
+                            "• Video: Telefonda yalnızca park doğrulanmışsa (${driveState.name}) açılır.\n" +
                             "• Fermata Auto (GNU GPL v3.0): Yalnızca mimari referans olarak incelenmiştir; root/yama yoktur.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)

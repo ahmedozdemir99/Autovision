@@ -75,6 +75,7 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                         LibraryResult.ofItemList(
                             ImmutableList.of(
                                 browsableFolder("radio_root", "İnternet Radyosu"),
+                                browsableFolder("tv_audio_root", "Canlı TV · Ses"),
                                 browsableFolder("favorites_root", "Favori Kanallar · Ses"),
                                 browsableFolder("local_music_root", "Telefon Müziği")
                             ),
@@ -85,6 +86,10 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
 
                 "radio_root" -> Futures.immediateFuture(
                     LibraryResult.ofItemList(pageItems(radioItems(), page, pageSize), params)
+                )
+
+                "tv_audio_root" -> Futures.immediateFuture(
+                    LibraryResult.ofItemList(pageItems(tvAudioItems(), page, pageSize), params)
                 )
 
                 "favorites_root" -> serviceScope.future {
@@ -151,6 +156,7 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                     when {
                         searchQuery != null -> searchAudio(searchQuery).firstOrNull()
                         item.mediaId.startsWith("channel:") -> favorites[item.mediaId]
+                        item.mediaId.startsWith("tv:") -> tvAudioItems().firstOrNull { it.mediaId == item.mediaId }
                         item.mediaId.startsWith("music:") -> item.mediaId.substringAfter(':')
                             .toLongOrNull()?.let { localMusicItems(it).firstOrNull() }
                         else -> radioItems().firstOrNull { it.mediaId == item.mediaId }
@@ -164,9 +170,15 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
         playableItem("radio:${station.id}", station.name, station.genre, Uri.parse(station.streamUrl))
     }
 
+    private fun tvAudioItems(): List<MediaItem> = StarterMediaCatalog.starterChannels.map { channel ->
+        playableItem("tv:${channel.id}", channel.name, channel.groupTitle, Uri.parse(channel.streamUrl))
+    }
+
     private suspend fun searchAudio(query: String): List<MediaItem> {
-        val words = searchableText(query).split(Regex("""\s+""")).filter { it.isNotEmpty() }
-        val items = radioItems() + favoriteAudioItems() + localMusicItems()
+        val commandWords = setOf("ac", "oynat", "cal", "dinle", "dinlet", "lutfen")
+        val words = searchableText(query).split(Regex("""\s+"""))
+            .filter { it.isNotEmpty() && it !in commandWords }
+        val items = radioItems() + tvAudioItems() + favoriteAudioItems() + localMusicItems()
         return items.filter { item ->
             val metadata = item.mediaMetadata
             val text = searchableText("${metadata.title ?: ""} ${metadata.artist ?: ""}")
