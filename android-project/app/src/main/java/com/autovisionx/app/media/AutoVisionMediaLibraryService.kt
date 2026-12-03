@@ -13,6 +13,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.common.util.UnstableApi
 import com.autovisionx.app.core.model.StarterMediaCatalog
 import com.autovisionx.app.data.local.ChannelDao
+import com.autovisionx.app.data.local.ChannelEntity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -75,7 +76,7 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                         LibraryResult.ofItemList(
                             ImmutableList.of(
                                 browsableFolder("radio_root", "İnternet Radyosu"),
-                                browsableFolder("tv_audio_root", "Canlı TV · Ses"),
+                                browsableFolder("tv_audio_root", "TV Sesi"),
                                 browsableFolder("favorites_root", "Favori Kanallar · Ses"),
                                 browsableFolder("local_music_root", "Telefon Müziği")
                             ),
@@ -88,9 +89,18 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                     LibraryResult.ofItemList(pageItems(radioItems(), page, pageSize), params)
                 )
 
-                "tv_audio_root" -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(pageItems(tvAudioItems(), page, pageSize), params)
-                )
+                "tv_audio_root" -> {
+                    val items = listOf(browsableFolder("saved_tv_root", "Telefondaki TV Listeleri")) + tvAudioItems()
+                    Futures.immediateFuture(LibraryResult.ofItemList(pageItems(items, page, pageSize), params))
+                }
+
+                "saved_tv_root" -> serviceScope.future {
+                    val groups = savedTvChannels().groupBy(::tvGroup).toSortedMap()
+                    val items = groups.map { (group, channels) ->
+                        browsableFolder("saved-tv-group:$group", group, "${channels.size} kanal")
+                    }
+                    LibraryResult.ofItemList(pageItems(items, page, pageSize), params)
+                }
 
                 "favorites_root" -> serviceScope.future {
                     val channels = favoriteAudioItems()
@@ -112,9 +122,15 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                     }
                 }
 
-                else -> Futures.immediateFuture(
-                    LibraryResult.ofItemList(ImmutableList.of(), params)
-                )
+                else -> if (parentId.startsWith("saved-tv-group:")) {
+                    serviceScope.future {
+                        val group = parentId.removePrefix("saved-tv-group:")
+                        val channels = savedTvChannels().filter { tvGroup(it) == group }.map(::savedTvItem)
+                        LibraryResult.ofItemList(pageItems(channels, page, pageSize), params)
+                    }
+                } else {
+                    Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.of(), params))
+                }
             }
         }
 
@@ -151,11 +167,15 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
                 val favorites = if (mediaItems.any { it.mediaId.startsWith("channel:") }) {
                     favoriteAudioItems().associateBy { it.mediaId }
                 } else emptyMap()
+                val savedTv = if (mediaItems.any { it.mediaId.startsWith("saved-tv:") }) {
+                    savedTvChannels().map(::savedTvItem).associateBy { it.mediaId }
+                } else emptyMap()
                 mediaItems.mapNotNull { item ->
                     val searchQuery = item.requestMetadata.searchQuery
                     when {
                         searchQuery != null -> searchAudio(searchQuery).firstOrNull()
                         item.mediaId.startsWith("channel:") -> favorites[item.mediaId]
+                        item.mediaId.startsWith("saved-tv:") -> savedTv[item.mediaId]
                         item.mediaId.startsWith("tv:") -> tvAudioItems().firstOrNull { it.mediaId == item.mediaId }
                         item.mediaId.startsWith("music:") -> item.mediaId.substringAfter(':')
                             .toLongOrNull()?.let { localMusicItems(it).firstOrNull() }
@@ -178,7 +198,9 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
         val commandWords = setOf("ac", "oynat", "cal", "dinle", "dinlet", "lutfen")
         val words = searchableText(query).split(Regex("""\s+"""))
             .filter { it.isNotEmpty() && it !in commandWords }
-        val items = radioItems() + tvAudioItems() + favoriteAudioItems() + localMusicItems()
+        val items = (radioItems() + tvAudioItems() + favoriteAudioItems() +
+            savedTvChannels().map(::savedTvItem) + localMusicItems())
+            .distinctBy { it.localConfiguration?.uri }
         return items.filter { item ->
             val metadata = item.mediaMetadata
             val text = searchableText("${metadata.title ?: ""} ${metadata.artist ?: ""}")
@@ -197,16 +219,30 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
         return ImmutableList.copyOf(items.subList(from, to))
     }
 
-    private suspend fun favoriteAudioItems(): List<MediaItem> {
-        return channelDao.observeAllChannels().first()
-            .filter { channel ->
-                val uri = Uri.parse(channel.streamUrl)
-                channel.isFavorite && uri.scheme == "https" && !uri.host.isNullOrBlank()
-            }
+    private suspend fun favoriteAudioItems(): List<MediaItem> =
+        channelDao.observeAllChannels().first()
+            .filter { it.isFavorite && supportsCarAudio(it.streamUrl) }
             .map { channel ->
                 playableItem("channel:${channel.id}", channel.name, channel.groupTitle, Uri.parse(channel.streamUrl))
             }
+
+    private suspend fun savedTvChannels(): List<ChannelEntity> {
+        val starterUrls = StarterMediaCatalog.starterChannels.mapTo(mutableSetOf()) { it.streamUrl }
+        return channelDao.observeAllChannels().first().filter { channel ->
+            channel.playlistId != "starter" && channel.streamUrl !in starterUrls &&
+                supportsCarAudio(channel.streamUrl)
+        }.distinctBy { it.streamUrl }
     }
+
+    private fun supportsCarAudio(url: String): Boolean {
+        val uri = Uri.parse(url)
+        return uri.scheme == "https" && !uri.host.isNullOrBlank()
+    }
+
+    private fun tvGroup(channel: ChannelEntity): String = channel.groupTitle.trim().ifEmpty { "Genel" }
+
+    private fun savedTvItem(channel: ChannelEntity): MediaItem =
+        playableItem("saved-tv:${channel.id}", channel.name, tvGroup(channel), Uri.parse(channel.streamUrl))
 
     private fun readLocalMusicItems(id: Long? = null): List<MediaItem> =
         PhoneMusicLibrary.tracks(this, id).map { track ->
@@ -234,12 +270,13 @@ class AutoVisionMediaLibraryService : MediaLibraryService() {
             .build()
     }
 
-    private fun browsableFolder(id: String, title: String): MediaItem {
+    private fun browsableFolder(id: String, title: String, subtitle: String? = null): MediaItem {
         return MediaItem.Builder()
             .setMediaId(id)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
+                    .setSubtitle(subtitle)
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .build()

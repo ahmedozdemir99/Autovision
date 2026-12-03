@@ -845,7 +845,7 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                     )
                     Text(
                         "Not: Android Auto, telefondaki özel gösterge panelini birebir yansıtmaz. " +
-                        "Araç ekranındaki Canlı TV · Ses bölümü kanalları ses olarak çalar. YouTube video telefonda açılır.",
+                        "Araç ekranında TV Sesi → Telefondaki TV Listeleri ile eklediğiniz HTTPS kanalları dinleyebilirsiniz. YouTube video telefonda açılır.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall
                     )
