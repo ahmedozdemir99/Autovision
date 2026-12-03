@@ -18,8 +18,9 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- Android 13+ Medya depolama izinleri (SAF ile birlikte) -->
+    <!-- Telefon müziğini MediaStore üzerinden okumak için -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- AndroidX Car App Library resmi POI şablonu, araç hızı ve sürüş/park yüzeyi izinleri -->
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />

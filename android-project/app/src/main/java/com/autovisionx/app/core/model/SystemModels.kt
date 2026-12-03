@@ -108,7 +108,27 @@ object StarterMediaCatalog {
             groupTitle = "Spor",
             country = "TR",
             epgId = "TRTSpor.tr"
-        )
+        ),
+        IptvChannel("pub-trt-belgesel", "TRT Belgesel",
+            "https://tv-trtbelgesel.medya.trt.com.tr/master.m3u8", groupTitle = "Belgesel"),
+        IptvChannel("pub-trt-muzik", "TRT Müzik",
+            "https://tv-trtmuzik.medya.trt.com.tr/master.m3u8", groupTitle = "Müzik"),
+        IptvChannel("pub-trt-avaz", "TRT Avaz",
+            "https://tv-trtavaz.medya.trt.com.tr/master.m3u8", groupTitle = "Kültür"),
+        IptvChannel("pub-trt-world", "TRT World",
+            "https://tv-trtworld.medya.trt.com.tr/master.m3u8", groupTitle = "Haber"),
+        IptvChannel("pub-trt-kurdi", "TRT Kurdî",
+            "https://tv-trtkurdi.medya.trt.com.tr/master.m3u8", groupTitle = "Ulusal"),
+        IptvChannel("pub-trt-2", "TRT 2",
+            "https://tv-trt2.medya.trt.com.tr/master.m3u8", groupTitle = "Kültür"),
+        IptvChannel("pub-trt-turk", "TRT Türk",
+            "https://tv-trtturk.medya.trt.com.tr/master.m3u8", groupTitle = "Ulusal"),
+        IptvChannel("pub-trt-cocuk", "TRT Çocuk",
+            "https://tv-trtcocuk.medya.trt.com.tr/master.m3u8", groupTitle = "Çocuk"),
+        IptvChannel("pub-trt-arabi", "TRT Arabi",
+            "https://tv-trtarabi.medya.trt.com.tr/master.m3u8", groupTitle = "Haber"),
+        IptvChannel("pub-trt-spor-yildiz", "TRT Spor Yıldız",
+            "https://tv-trtspor2.medya.trt.com.tr/master.m3u8", groupTitle = "Spor")
     )
 
     val starterRadioStations = listOf(
@@ -131,6 +151,27 @@ object StarterMediaCatalog {
             name = "TRT Nağme",
             streamUrl = "https://rd-trtnagme.medya.trt.com.tr/master.m3u8",
             genre = "Türk Sanat Müziği",
+            country = "TR"
+        ),
+        RadioStation(
+            id = "radio-trt-radyo3",
+            name = "TRT Radyo 3",
+            streamUrl = "https://rd-trtradyo3.medya.trt.com.tr/master.m3u8",
+            genre = "Klasik & Caz",
+            country = "TR"
+        ),
+        RadioStation(
+            id = "radio-trt-turku",
+            name = "TRT Türkü",
+            streamUrl = "https://rd-trtturku.medya.trt.com.tr/master.m3u8",
+            genre = "Türk Halk Müziği",
+            country = "TR"
+        ),
+        RadioStation(
+            id = "radio-trt-haber",
+            name = "TRT Radyo Haber",
+            streamUrl = "https://rd-trtradyohaber.medya.trt.com.tr/master.m3u8",
+            genre = "Haber",
             country = "TR"
         ),
         RadioStation(

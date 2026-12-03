@@ -1,6 +1,8 @@
 package com.autovisionx.app.ui.screens
 
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.view.WindowManager
 import androidx.compose.ui.window.DialogWindowProvider
@@ -74,8 +77,12 @@ import com.autovisionx.app.core.model.RadioStation
 import com.autovisionx.app.core.model.VehicleDriveState
 import com.autovisionx.app.data.local.ChannelEntity
 import com.autovisionx.app.data.preferences.UserPreferences
+import com.autovisionx.app.media.PhoneMusicLibrary
 import com.autovisionx.app.media.PlaybackEngine
 import com.autovisionx.app.ui.theme.AutoVisionThemes
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.util.VLCVideoLayout
 
 enum class CockpitTab(val label: String, val icon: ImageVector) {
@@ -759,11 +766,58 @@ private fun ObdMetricCard(label: String, value: String, modifier: Modifier = Mod
 
 @Composable
 fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
+    val context = LocalContext.current
+    var canReadMusic by remember { mutableStateOf(PhoneMusicLibrary.hasPermission(context)) }
+    var musicCount by remember { mutableStateOf<Int?>(null) }
+    var refreshCount by remember { mutableStateOf(0) }
+    val requestMusicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        canReadMusic = it
+        refreshCount++
+    }
+    LifecycleResumeEffect(context) {
+        canReadMusic = PhoneMusicLibrary.hasPermission(context)
+        refreshCount++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(canReadMusic, refreshCount) {
+        musicCount = null
+        if (canReadMusic) {
+            musicCount = withContext(Dispatchers.IO) {
+                try {
+                    PhoneMusicLibrary.tracks(context).size
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Android Auto · Telefon Müziği", fontWeight = FontWeight.SemiBold)
+                    if (canReadMusic) {
+                        val count = musicCount
+                        if (count == 0) {
+                            Text("Telefonda erişilebilir ses dosyası bulunamadı. AutoMusic Pro kayıtlarını uygulamadan dışa aktarıp telefonun Müzik (Music) klasörüne kaydedin.")
+                        } else if (count != null) {
+                            Text("Araç ekranında listelenebilecek $count ses dosyası var.")
+                        } else {
+                            Text("Telefonun ses dosyaları kontrol ediliyor…")
+                        }
+                    } else {
+                        Text("Araç ekranında telefondaki müzikleri listelemek için ses dosyalarına erişim verin.")
+                        OutlinedButton(onClick = { requestMusicPermission.launch(PhoneMusicLibrary.permission) }) {
+                            Text("Müzik erişimi ver")
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -791,7 +845,7 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                     )
                     Text(
                         "Not: Android Auto, telefondaki özel gösterge panelini birebir yansıtmaz. " +
-                        "YouTube ve canlı TV, araç ekranında sunulmaz.",
+                        "Araç ekranında TV Sesi → Telefondaki TV Listeleri ile eklediğiniz HTTPS kanalları dinleyebilirsiniz. YouTube video telefonda açılır.",
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -805,7 +859,7 @@ fun ConnectionDiagnosticsScreen(driveState: VehicleDriveState) {
                     Text(
                         text = "• Ses & Radyo: AutoVisionMediaLibraryService üzerinden gerçek Android Auto uyumludur.\n" +
                             "• Araç Şablonları: AutoVisionCarAppService (Car App Library) yalnızca desteklenen listeleri sunar.\n" +
-                            "• Video & Canlı TV: Android Auto standartları gereği araç ekranında yansıtılmaz; yalnızca telefon üzerinde park doğrulanmışsa (${driveState.name}) açılır.\n" +
+                            "• Video: Telefonda yalnızca park doğrulanmışsa (${driveState.name}) açılır.\n" +
                             "• Fermata Auto (GNU GPL v3.0): Yalnızca mimari referans olarak incelenmiştir; root/yama yoktur.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
